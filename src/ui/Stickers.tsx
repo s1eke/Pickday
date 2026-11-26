@@ -7,6 +7,7 @@ import { getImage, removeFromLibrary } from '../lib/store'
 import type { StickerMeta } from '../lib/types'
 import { Sheet, StickerImg, toast } from './common'
 import { cssVars } from './fx'
+import { Icon, ThingIcon } from './icons'
 
 interface Props {
   library: StickerMeta[]
@@ -48,7 +49,9 @@ export function Stickers({ library, onChange, onUse, onCapture }: Props) {
 
       {library.length === 0 ? (
         <div className="today-card">
-          <div className="today-emoji">✂️</div>
+          <div className="today-emoji">
+            <Icon name="scissors-illust" size={40} />
+          </div>
           <div className="today-text">
             <b>贴纸库还是空的</b>
             <span>拍照后会自动把主体抠出来，变成一张带白边的贴纸</span>
@@ -68,6 +71,7 @@ export function Stickers({ library, onChange, onUse, onCapture }: Props) {
               </button>
               {cats.map((c) => (
                 <button key={c} className={filter === c ? 'on' : ''} onClick={() => setFilter(c)}>
+                  <ThingIcon thing={{ name: '', category: c }} size={14} />
                   {CATEGORY_NAME[c] ?? c}
                 </button>
               ))}

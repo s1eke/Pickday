@@ -1,4 +1,73 @@
+import groovy.json.JsonSlurper
+
 apply plugin: 'com.android.application'
+
+// Dynamic Version SSOT:
+// Primary: `node ../../scripts/version.mjs --json` via JsonSlurper.
+// Fallback: pure Groovy reading `../../package.json` + `git rev-parse --short=7 HEAD`
+// so Android Studio Gradle sync works even when `node` is not on PATH.
+def resolveAppVersion = {
+    def repoDir = file('../..')
+    def versionScript = file('../../scripts/version.mjs')
+    try {
+        def isWin = System.getProperty('os.name').toLowerCase().contains('win')
+        def nodeCmd = isWin
+            ? ['cmd', '/c', 'node', versionScript.absolutePath, '--json']
+            : ['node', versionScript.absolutePath, '--json']
+        def proc = new ProcessBuilder(nodeCmd)
+            .directory(repoDir)
+            .redirectErrorStream(false)
+            .start()
+        def stdout = proc.inputStream.getText('UTF-8').trim()
+        proc.waitFor()
+        if (proc.exitValue() == 0 && stdout) {
+            def parsed = new JsonSlurper().parseText(stdout)
+            if (parsed?.fullVersion && parsed?.versionCode != null) {
+                return [
+                    versionCode: ((Number) parsed.versionCode).intValue(),
+                    versionName: parsed.fullVersion.toString()
+                ]
+            }
+        }
+    } catch (Exception ignored) {
+        // Fall through to pure-Groovy resolver when node is unavailable
+    }
+
+    def pkgFile = file('../../package.json')
+    def pkgJson = new JsonSlurper().parseText(pkgFile.getText('UTF-8'))
+    def rawVersion = (pkgJson?.version ?: '0.0.1').toString().trim()
+    def matcher = (rawVersion =~ /^(\d+)\.(\d+)\.(\d+)$/)
+    if (!matcher.matches()) {
+        throw new GradleException("Invalid version '${rawVersion}' in package.json: expected major.minor.patch")
+    }
+    int major = Integer.parseInt(matcher.group(1))
+    int minor = Integer.parseInt(matcher.group(2))
+    int patch = Integer.parseInt(matcher.group(3))
+    def baseVersion = "${major}.${minor}.${patch}"
+    int computedCode = Math.max(1, major * 1000000 + minor * 1000 + patch)
+
+    def commitId = 'dev'
+    try {
+        def gitProc = new ProcessBuilder(['git', 'rev-parse', '--short=7', 'HEAD'])
+            .directory(repoDir)
+            .redirectErrorStream(false)
+            .start()
+        def sha = gitProc.inputStream.getText('UTF-8').trim()
+        gitProc.waitFor()
+        if (gitProc.exitValue() == 0 && sha) {
+            commitId = sha
+        }
+    } catch (Exception ignored) {
+        commitId = 'dev'
+    }
+
+    return [
+        versionCode: computedCode,
+        versionName: "${baseVersion}.${commitId}".toString()
+    ]
+}
+
+def appVersion = resolveAppVersion()
 
 android {
     namespace = "app.pickday.journal"
@@ -7,8 +76,8 @@ android {
         applicationId "app.pickday.journal"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode appVersion.versionCode
+        versionName appVersion.versionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

@@ -23,7 +23,7 @@ export interface StickerItem extends BaseItem {
   h: number
   /** 评语：点开贴纸时显示在图片下面 */
   comment?: string
-  /** 拍下来的原图；点开贴纸时看的是它（老贴纸没有，就看贴纸本身） */
+  /** 历史遗留的原图 ID（旧数据备份与清理兼容保留，不再写入或展示） */
   photoId?: string
 }
 
@@ -55,7 +55,7 @@ export interface StickerMeta {
   /** 图片像素尺寸 */
   w: number
   h: number
-  /** 拍下来的原图 */
+  /** 历史遗留的原图 ID（旧数据备份与清理兼容保留，不再写入或展示） */
   photoId?: string
   label?: string
   category?: string

@@ -1,54 +1,70 @@
-import { defineConfig } from 'vite'
+import { defineConfig, type UserConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
+// @ts-ignore -- ESM version SSOT helper (.mjs)
+import { resolveVersion } from './scripts/version.mjs'
 
 // base 用相对路径：同一份 dist 既能放进 Capacitor，也能部署到任意子路径当 PWA
-export default defineConfig({
-  base: './',
-  plugins: [
-    react(),
-    VitePWA({
-      registerType: 'autoUpdate',
-      injectRegister: null, // 在 main.tsx 里手动注册（原生壳内不注册 SW）
-      includeAssets: ['icons/*.png'],
-      manifest: {
-        name: '拾光',
-        short_name: '拾光',
-        description: '拍照抠图做贴纸、自动配评语的日常手账',
-        lang: 'zh-CN',
-        start_url: '.',
-        scope: '.',
-        display: 'standalone',
-        orientation: 'portrait',
-        background_color: '#fbf3e8',
-        theme_color: '#fbf3e8',
-        icons: [
-          { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' },
-          { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png' },
-          { src: 'icons/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
-        ],
-      },
-      workbox: {
-        // 应用外壳预缓存；模型和 wasm 体积大，首次用到时再缓存（之后离线可用）
-        globPatterns: ['**/*.{js,css,html,png,svg,webmanifest}'],
-        globIgnores: ['**/models/**'],
-        navigateFallback: 'index.html',
-        runtimeCaching: [
-          {
-            urlPattern: ({ url }) => /\/models\/|\.wasm$/.test(url.pathname),
-            handler: 'CacheFirst',
-            options: {
-              cacheName: 'ai-assets-v1',
-              expiration: { maxEntries: 8 },
-              cacheableResponse: { statuses: [200] },
+export default defineConfig((): UserConfig => {
+  const ver: {
+    baseVersion: string
+    commitId: string
+    fullVersion: string
+    versionCode: number
+  } = resolveVersion()
+
+  return {
+    base: './',
+    define: {
+      __APP_VERSION__: JSON.stringify(ver.fullVersion),
+      __APP_BASE_VERSION__: JSON.stringify(ver.baseVersion),
+      __APP_COMMIT_ID__: JSON.stringify(ver.commitId),
+    },
+    plugins: [
+      react(),
+      VitePWA({
+        registerType: 'autoUpdate',
+        injectRegister: null, // 在 main.tsx 里手动注册（原生壳内不注册 SW）
+        includeAssets: ['icons/*.png'],
+        manifest: {
+          name: '拾光',
+          short_name: '拾光',
+          description: '拍照抠图做贴纸、自动配评语的日常手账',
+          lang: 'zh-CN',
+          start_url: '.',
+          scope: '.',
+          display: 'standalone',
+          orientation: 'portrait',
+          background_color: '#fbf3e8',
+          theme_color: '#fbf3e8',
+          icons: [
+            { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+            { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png' },
+            { src: 'icons/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          ],
+        },
+        workbox: {
+          // 应用外壳预缓存；模型和 wasm 体积大，首次用到时再缓存（之后离线可用）
+          globPatterns: ['**/*.{js,css,html,png,svg,webmanifest}'],
+          globIgnores: ['**/models/**'],
+          navigateFallback: 'index.html',
+          runtimeCaching: [
+            {
+              urlPattern: ({ url }) => /\/models\/|\.wasm$/.test(url.pathname),
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'ai-assets-v1',
+                expiration: { maxEntries: 8 },
+                cacheableResponse: { statuses: [200] },
+              },
             },
-          },
-        ],
-      },
-    }),
-  ],
-  worker: { format: 'es' },
-  // 开发模式下不要预打包 onnxruntime：它要按自身路径去找旁边的 .wasm 文件
-  optimizeDeps: { exclude: ['onnxruntime-web'] },
-  build: { target: 'es2020', chunkSizeWarningLimit: 1500 },
+          ],
+        },
+      }),
+    ],
+    worker: { format: 'es' },
+    // 开发模式下不要预打包 onnxruntime：它要按自身路径去找旁边的 .wasm 文件
+    optimizeDeps: { exclude: ['onnxruntime-web'] },
+    build: { target: 'es2020', chunkSizeWarningLimit: 1500 },
+  }
 })

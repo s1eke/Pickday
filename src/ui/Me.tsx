@@ -4,8 +4,11 @@ import { dateKey } from '../lib/dates'
 import { canPromptInstall, isIOS, isNative, isStandalone, onInstallChange, promptInstall, shareFile } from '../lib/platform'
 import { exportBackup, importBackup } from '../lib/store'
 import type { Page, StickerMeta } from '../lib/types'
+import { APP_VERSION } from '../lib/version'
+import { AppLogo } from './Logo'
 import { toast } from './common'
 import { CountUp } from './fx'
+import { Icon } from './icons'
 
 export function Me({ pages, library, onChange }: { pages: Page[]; library: StickerMeta[]; onChange: () => void }) {
   const [, force] = useState(0)
@@ -75,9 +78,15 @@ export function Me({ pages, library, onChange }: { pages: Page[]; library: Stick
 
       {!isNative && (
         <section className="card">
-          <h3>安装到手机</h3>
+          <h3>
+            <Icon name="smartphone" size={16} />
+            安装到手机
+          </h3>
           {isStandalone() ? (
-            <p className="p">已经安装好啦，现在就是以 App 的方式在运行 ✓</p>
+            <p className="p inline-status">
+              <Icon name="check-circle" size={16} />
+              <span>已经安装好啦，现在就是以 App 的方式在运行</span>
+            </p>
           ) : isIOS ? (
             <ol className="steps">
               <li>
@@ -108,13 +117,18 @@ export function Me({ pages, library, onChange }: { pages: Page[]; library: Stick
       )}
 
       <section className="card">
-        <h3>备份与恢复</h3>
+        <h3>
+          <Icon name="archive" size={16} />
+          备份与恢复
+        </h3>
         <p className="p">手账只保存在这台设备上。换手机或清理浏览器数据前，记得导出一份备份。</p>
         <div className="row">
           <button className="btn" disabled={busy} onClick={doExport}>
+            <Icon name="download" size={16} />
             导出备份
           </button>
           <button className="btn" disabled={busy} onClick={() => fileRef.current?.click()}>
+            <Icon name="upload" size={16} />
             从备份恢复
           </button>
           <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(e) => doImport(e.target.files?.[0])} />
@@ -122,10 +136,24 @@ export function Me({ pages, library, onChange }: { pages: Page[]; library: Stick
       </section>
 
       <section className="card">
-        <h3>关于隐私</h3>
+        <h3>
+          <Icon name="shield" size={16} />
+          关于隐私
+        </h3>
         <p className="p">
           抠图和识别用的是装在本机的小模型，照片不会上传到任何服务器；所有手账、贴纸都只存在你的设备里。
         </p>
+      </section>
+
+      <section className="card brand-card">
+        <AppLogo size={48} variant="badge" className="brand-card-logo" />
+        <div className="brand-card-body">
+          <div className="brand-card-top">
+            <strong>拾光</strong>
+            <span className="ver-pill">v{APP_VERSION}</span>
+          </div>
+          <p>拍照抠图做贴纸 · 自动配评语的日常手账</p>
+        </div>
       </section>
     </div>
   )

@@ -3,14 +3,14 @@
 一个纯前端的日常手账应用：**拍照 → 自动抠出主体做成贴纸 → 自动配一句评语 → 贴到当天的手账页**。
 没有后端，照片不上传，所有数据都在本机。
 
-- 📱 移动端优先的布局（适配刘海屏安全区、软键盘、触摸手势）
-- ✂️ 端侧 AI 抠图：u2netp 显著性分割模型（4.4MB），在 Web Worker 里用 WASM 推理
-- 💬 自动配评语：MobileNetV2 识别拍到的东西（3.5MB），结合时间、星期、本月拍过几次，给每张贴纸写一句评语；点一下贴纸就能看原图和评语
-- 📔 一天一页：贴纸和文字可以拖动、双指缩放旋转、改字改样式，支持撤销、换纸张、记天气心情
-- 🖼️ 导出分享：整页导出成 1080×1800 的图片，走系统分享或直接保存
-- ✨ 动效：贴纸「啪」地贴上并迸出星星、抠图时的扫描与剪刀、贴纸预览的镭射反光（手指划过会跟着倾斜）、弹层 / 页面的弹性转场；纯 CSS + 少量 hook，不依赖动画库，系统开启「减少动态效果」时自动关闭
-- 🤖 Android：Capacitor 打包 APK
-- 🍎 iOS：PWA，Safari「添加到主屏幕」安装，离线可用
+- **移动优先布局**：适配刘海屏安全区、软键盘、触摸手势
+- **端侧 AI 抠图**：u2netp 显著性分割模型（4.4MB），在 Web Worker 里用 WASM 推理
+- **自动配评语**：MobileNetV2 识别拍到的东西（3.5MB），结合时间、星期、本月拍过几次，给每张贴纸写一句评语；点一下贴纸就能看原图和评语
+- **一天一页**：贴纸和文字可以拖动、双指缩放旋转、改字改样式，支持撤销、换纸张、记天气心情
+- **导出分享**：整页导出成 1080×1800 的图片，走系统分享或直接保存
+- **交互动效**：贴纸「啪」地贴上并迸出星星、抠图时的扫描与剪刀、贴纸预览的镭射反光（手指划过会跟着倾斜）、弹层 / 页面的弹性转场；纯 CSS + 少量 hook，不依赖动画库，系统开启「减少动态效果」时自动关闭
+- **Android**：Capacitor 打包 APK
+- **iOS**：PWA，Safari「添加到主屏幕」安装，离线可用
 
 ## 开发
 
@@ -26,15 +26,32 @@ npm run preview    # 预览打包结果（Service Worker 只在打包后生效�
 > 手机浏览器里调用摄像头、安装 PWA 都要求 HTTPS（`localhost` 除外）。
 > 局域网调试时可以用 `adb reverse tcp:5173 tcp:5173` 把手机的 localhost 转到电脑上。
 
+### 版本号管理（SSOT）
+
+应用版本号采用统一单一数据源（Single Source of Truth），格式为 `0.0.1.<short_commit_id>`：
+
+- **声明源**：`package.json` 中的 `"version"`（如 `"0.0.1"`）是 `major.minor.patch` 基础版本号的唯一声明处。
+- **统一解析器**：`scripts/version.mjs` 读取 `package.json` 并拼接 `git rev-parse --short=7 HEAD` 短提交号，输出完整版本号 `0.0.1.<short_commit_id>` 与整数 `versionCode`（可执行 `node scripts/version.mjs` 或 `node scripts/version.mjs --json` 查看）。
+- **多端注入**：构建前端时由 `vite.config.ts` 注入到 `src/lib/version.ts`（`APP_VERSION` / `APP_BASE_VERSION` / `APP_COMMIT_ID`）；构建 Android 时由 `android/app/build.gradle` 与 `scripts/build-apk.mjs` 动态解析同一版本号（无 Node 环境时 Gradle 自动回退读取 `package.json` + Git）。
+
 ## 打包 Android APK（Capacitor）
 
-需要 JDK 21 和 Android SDK（platform 36、build-tools 36）。脚本会自动查找：
-优先用环境变量 `JAVA_HOME` / `ANDROID_HOME`，否则依次找 `android/local.properties`、
-`~/.local/share/pickday-toolchain/{jdk,android-sdk}`（兼容旧的 `xiaorizi-toolchain`）、`~/Android/Sdk`。
+工程根目录通过 `.java-version`（`21`）固定 Java 主版本，并需要 Android SDK（platform 36、build-tools 36）。
+构建前可运行环境自检，自动探测本机工具链：
 
 ```bash
-npm run apk        # = 打包网页 → cap sync → gradle assembleDebug → 复制到 release/
+npm run doctor     # 检查 JDK 21 与 Android SDK 路径及来源（支持 --json）
+npm run apk        # 打包网页 -> cap sync -> gradle assembleDebug -> 复制到 release/
 ```
+
+`scripts/toolchain.mjs` 采用跨平台、与项目无关的统一探测顺序（Linux / WSL / macOS / Windows / CI 通用）：
+
+- **JDK 21 四级探测**（强制校验完整 JDK：同时具备 `bin/java` 与 `bin/javac` 且主版本为 `21`）：
+  1. **显式环境变量**：`JDK21_HOME`、`JAVA_HOME`（若 `JAVA_HOME` 指向非 21 版本会提示并继续向后查找，避免阻塞构建）。
+  2. **版本管理器与用户级共享目录**：`mise`（`~/.local/share/mise/installs/java/*` 等）、`sdkman`（`~/.sdkman/candidates/java/*`）、`asdf`（`~/.asdf/installs/java/*`）、IDE 共享目录（`~/.jdks/*`、`~/.gradle/jdks/*`）以及 `~/.local/jdk-21`、`~/.local/share/jdk/21`。
+  3. **系统与 IDE 标准位置**：macOS（`/usr/libexec/java_home -v 21`、Homebrew `openjdk@21`、`/Library/Java/JavaVirtualMachines/*`、Android Studio `jbr`）、Linux/WSL（`/usr/lib/jvm/*`、`/opt/java/*`、`/opt/jdk/*`、Android Studio `jbr`）、Windows（`%ProgramFiles%\Eclipse Adoptium\*`、`Java\*`、`Microsoft\*`、Android Studio `jbr`）。
+  4. **PATH 回退**：通过 `java -XshowSettings:properties -version` 解析 `java.home` 并校验版本与 `javac`。
+- **Android SDK 探测**：优先读取 `ANDROID_HOME`、`ANDROID_SDK_ROOT`、`android/local.properties`，否则查找各系统标准路径（`~/Android/Sdk`、`~/.local/share/android-sdk`、`~/Library/Android/sdk`、`%LOCALAPPDATA%\Android\Sdk`、`/opt/android-sdk`）。
 
 产物在 `release/pickday-debug.apk`（原始文件在 `android/app/build/outputs/apk/debug/app-debug.apk`），可以直接 `adb install` 或传到手机上安装。
 
@@ -81,6 +98,7 @@ src/
     tipstyle.ts   文字标签和纸张的外观规格（DOM 与 canvas 共用）
     platform.ts   拍照选图、分享保存、PWA 安装（区分 Web / Capacitor）
     backstack.ts  返回键处理
+    version.ts    应用版本号导出（由构建期 SSOT 注入）
   ui/
     Home.tsx          首页：今天、月历、最近的手账
     Editor.tsx        手账编辑页
@@ -90,7 +108,7 @@ src/
     Me.tsx            统计、安装指引、备份
 public/models/    端侧模型
 android/          Capacitor 生成的 Android 工程
-scripts/          下载模型、生成图标
+scripts/          版本号解析（SSOT）、下载模型、生成图标、一键打 APK
 ```
 
 ## 评语是怎么来的

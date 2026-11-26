@@ -11,6 +11,7 @@ import { Home } from './ui/Home'
 import { Me } from './ui/Me'
 import { Stickers } from './ui/Stickers'
 import { Sheet, ToastHost } from './ui/common'
+import { Icon } from './ui/icons'
 
 type Tab = 'journal' | 'stickers' | 'me'
 
@@ -125,16 +126,25 @@ export function App() {
 
       <nav className="tabbar">
         <button className={tab === 'journal' ? 'on' : ''} onClick={() => setTab('journal')}>
-          <span>📔</span>手账
+          <span>
+            <Icon name="journal" size={22} active={tab === 'journal'} />
+          </span>
+          手账
         </button>
         <button className={tab === 'stickers' ? 'on' : ''} onClick={() => setTab('stickers')}>
-          <span>⭐</span>贴纸
+          <span>
+            <Icon name="stickers" size={22} active={tab === 'stickers'} />
+          </span>
+          贴纸
         </button>
         <button className="fab" onClick={() => setPicker(true)} aria-label="拍照记一笔">
-          📷
+          <Icon name="camera" size={26} />
         </button>
         <button className={tab === 'me' ? 'on' : ''} onClick={() => setTab('me')}>
-          <span>🙂</span>我的
+          <span>
+            <Icon name="me" size={22} active={tab === 'me'} />
+          </span>
+          我的
         </button>
       </nav>
 
@@ -142,10 +152,16 @@ export function App() {
         <Sheet title="记一笔今天" onClose={() => setPicker(false)}>
           <div className="pick-row">
             <button onClick={() => capture('camera')}>
-              <span>📷</span>拍照
+              <span>
+                <Icon name="camera" size={30} />
+              </span>
+              拍照
             </button>
             <button onClick={() => capture('album')}>
-              <span>🖼️</span>从相册选
+              <span>
+                <Icon name="album" size={30} />
+              </span>
+              从相册选
             </button>
           </div>
           <p className="hint center">拍下来的东西会自动抠成贴纸，并配上一句评语</p>

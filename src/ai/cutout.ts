@@ -224,7 +224,7 @@ export function makeSticker(
   photo: HTMLCanvasElement,
   res: CutoutResult,
   style: StickerStyle,
-  maxSide = 640,
+  maxSide = 800,
 ): HTMLCanvasElement {
   if (style === 'polaroid' || !res.ok) return makePolaroid(photo, res, maxSide)
   const cut = fit(res.cut, maxSide)
@@ -286,7 +286,7 @@ export function stickerBlob(canvas: HTMLCanvasElement): Promise<Blob> {
   )
 }
 
-/** 原图存一份缩小过的 JPEG（点开贴纸时看），长边 1080 足够手机全屏看 */
+/** 原图存一份缩小过的 JPEG（长边 1080，保留备用） */
 export function photoBlob(photo: HTMLCanvasElement): Promise<Blob> {
   const src = fit(photo, 1080)
   // 透明的 PNG 转 JPEG 会变黑底，先垫一层白

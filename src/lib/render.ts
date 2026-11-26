@@ -1,9 +1,29 @@
 // 把一页手账画到 canvas 上（导出分享图、生成缩略图）
+import { moodSvgDataUrl, weatherSvgDataUrl } from '../ui/icons'
 import { cnDate, weekday } from './dates'
 import { imageElement } from './images'
 import { PAPERS, TIP_FONT, tipSpec } from './tipstyle'
 import { PAGE_H, PAGE_W } from './types'
 import type { Page, TipItem } from './types'
+
+const svgImgCache = new Map<string, Promise<HTMLImageElement | null>>()
+
+function loadSvgImage(dataUrl: string): Promise<HTMLImageElement | null> {
+  let p = svgImgCache.get(dataUrl)
+  if (!p) {
+    p = new Promise<HTMLImageElement | null>((resolve) => {
+      const img = new Image()
+      img.onload = () => resolve(img)
+      img.onerror = () => {
+        svgImgCache.delete(dataUrl)
+        resolve(null)
+      }
+      img.src = dataUrl
+    })
+    svgImgCache.set(dataUrl, p)
+  }
+  return p
+}
 
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   r = Math.min(r, w / 2, h / 2)
@@ -37,7 +57,7 @@ function drawPaper(ctx: CanvasRenderingContext2D, page: Page) {
   }
 }
 
-function drawHeader(ctx: CanvasRenderingContext2D, page: Page) {
+async function drawHeader(ctx: CanvasRenderingContext2D, page: Page) {
   const ink = (PAPERS[page.paper] ?? PAPERS.grid).ink
   ctx.textBaseline = 'middle'
   ctx.fillStyle = ink
@@ -50,10 +70,19 @@ function drawHeader(ctx: CanvasRenderingContext2D, page: Page) {
   ctx.globalAlpha = 0.7
   ctx.fillText(weekday(page.date), 20 + dw + 8, 37)
   ctx.globalAlpha = 1
-  ctx.textAlign = 'right'
-  ctx.font = `20px ${TIP_FONT}`
-  ctx.fillText(`${page.weather} ${page.mood}`, PAGE_W - 18, 35)
-  ctx.textAlign = 'left'
+
+  const [weatherImg, moodImg] = await Promise.all([
+    loadSvgImage(weatherSvgDataUrl(page.weather)),
+    loadSvgImage(moodSvgDataUrl(page.mood)),
+  ])
+  const iconSize = 20
+  const iconGap = 5
+  const moodX = PAGE_W - 18 - iconSize
+  const weatherX = moodX - iconGap - iconSize
+  const iconY = 25
+  if (weatherImg) ctx.drawImage(weatherImg, weatherX, iconY, iconSize, iconSize)
+  if (moodImg) ctx.drawImage(moodImg, moodX, iconY, iconSize, iconSize)
+
   ctx.save()
   ctx.strokeStyle = ink
   ctx.globalAlpha = 0.28
@@ -125,7 +154,7 @@ export async function renderPage(page: Page, pxScale = 3): Promise<HTMLCanvasEle
   ctx.scale(pxScale, pxScale)
   ctx.imageSmoothingQuality = 'high'
   drawPaper(ctx, page)
-  drawHeader(ctx, page)
+  await drawHeader(ctx, page)
 
   for (const it of page.items) {
     if (it.kind === 'tip') {

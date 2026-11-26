@@ -1,12 +1,13 @@
-// 点开一张贴纸：上面看原图，底部是评语（可以改、可以换一句）
+// 点开一张贴纸：上面看贴纸大图，底部是评语（可以改、可以换一句）
 import { useRef, useState } from 'react'
-import { emojiOf, rerollComment } from '../ai/comment'
+import { rerollComment } from '../ai/comment'
 import type { Category } from '../ai/taxonomy'
 import { useBack } from '../lib/backstack'
 import { pad2 } from '../lib/dates'
 import { useImageUrl } from '../lib/images'
 import type { StickerItem, StickerMeta } from '../lib/types'
 import { TypeText, spin, useClosing } from './fx'
+import { Icon, ThingIcon } from './icons'
 
 interface Props {
   item: StickerItem
@@ -21,7 +22,6 @@ export function Viewer({ item, meta, library, onChange, onClose }: Props) {
   const [closing, close] = useClosing(onClose, 200)
   useBack(close)
   const dice = useRef<HTMLSpanElement>(null)
-  const photoUrl = useImageUrl(item.photoId)
   const stickerUrl = useImageUrl(item.imgId)
   const [draft, setDraft] = useState<string | null>(null) // 不是 null 就是正在改
   const openedAt = useRef(Date.now())
@@ -55,21 +55,17 @@ export function Viewer({ item, meta, library, onChange, onClose }: Props) {
           close()
         }}
       >
-        ✕
+        <Icon name="close" size={18} />
       </button>
       <div className="viewer-img">
-        {item.photoId && photoUrl ? (
-          <img src={photoUrl} alt={thing?.name ?? '照片'} />
-        ) : (
-          stickerUrl && <img className="is-sticker" src={stickerUrl} alt={thing?.name ?? '贴纸'} />
-        )}
+        {stickerUrl && <img className="is-sticker" src={stickerUrl} alt={thing?.name ?? '贴纸'} draggable={false} />}
       </div>
       <div className="viewer-foot" onClick={(e) => e.stopPropagation()}>
         {(thing || at) && (
           <div className="viewer-meta">
             {thing && (
               <b>
-                {emojiOf(thing)} {thing.name}
+                <ThingIcon thing={thing} size={17} /> {thing.name}
               </b>
             )}
             {at && (
@@ -96,10 +92,12 @@ export function Viewer({ item, meta, library, onChange, onClose }: Props) {
           </p>
         )}
         <div className="viewer-actions">
-          <button onClick={() => setDraft(comment)}>✏️ 改一改</button>
+          <button onClick={() => setDraft(comment)}>
+            <Icon name="edit" size={15} /> 改一改
+          </button>
           <button onPointerDown={(e) => e.preventDefault()} onClick={reroll}>
             <span className="dice" ref={dice}>
-              🎲
+              <Icon name="dice" size={16} />
             </span>{' '}
             换一句
           </button>

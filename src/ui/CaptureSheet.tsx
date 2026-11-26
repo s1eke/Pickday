@@ -1,17 +1,18 @@
 // 拍照之后的流程：抠出主体 → 做成贴纸 → 认出是什么、写一句评语 → 确认贴到手账
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { emojiOf, generateComment, rerollComment, resolveThing } from '../ai/comment'
-import { cutout, decodePhoto, makeSticker, photoBlob, recognize, stickerBlob } from '../ai/cutout'
+import { generateComment, rerollComment, resolveThing } from '../ai/comment'
+import { cutout, decodePhoto, makeSticker, recognize, stickerBlob } from '../ai/cutout'
 import type { CutoutResult, StickerStyle } from '../ai/cutout'
 import type { Thing } from '../ai/taxonomy'
 import { useBack } from '../lib/backstack'
 import type { StickerMeta } from '../lib/types'
 import { Sparkles, flash, spin, useTilt } from './fx'
+import { Icon, ScanFrameSvg, ThingIcon } from './icons'
 
 export interface CaptureResult {
   blob: Blob
-  /** 原图（缩小过），点开贴纸时看的是它 */
-  photo: Blob | null
+  /** 旧版原图字段（保留兼容，现直接展示所选样式的贴纸大图） */
+  photo?: Blob | null
   w: number
   h: number
   style: StickerStyle
@@ -55,6 +56,7 @@ export function CaptureSheet({ photo, library, onCancel, onDone }: Props) {
   /** 评语被手动改过之后，换识别结果时就不再自动覆盖 */
   const [touched, setTouched] = useState(false)
   const [naming, setNaming] = useState(false)
+  const [custom, setCustom] = useState('')
   const [busy, setBusy] = useState(false)
   const work = useRef<{ photo: HTMLCanvasElement; res: CutoutResult } | null>(null)
   const [version, setVersion] = useState(0)
@@ -74,6 +76,14 @@ export function CaptureSheet({ photo, library, onCancel, onDone }: Props) {
 
   useEffect(() => {
     let alive = true
+    setPhase('decode')
+    setError('')
+    setNote('')
+    setSlow(false)
+    setStyle('outline')
+    setTouched(false)
+    setNaming(false)
+    setCustom('')
     const slowTimer = setTimeout(() => alive && setSlow(true), 3500)
     ;(async () => {
       try {
@@ -135,17 +145,15 @@ export function CaptureSheet({ photo, library, onCancel, onDone }: Props) {
     setNaming(false)
     if (!touched) setComment(generateComment({ thing: next, library }))
   }
-  const isCustom = !!thing && !candidates.some((c) => c.name === thing.name)
 
   const confirm = async () => {
     if (!sticker || busy) return
     setBusy(true)
     try {
       const blob = await stickerBlob(sticker.canvas)
-      const photo = await photoBlob(work.current!.photo).catch(() => null)
       onDone({
         blob,
-        photo,
+        photo: null,
         w: sticker.canvas.width,
         h: sticker.canvas.height,
         style: work.current!.res.ok ? style : 'polaroid',
@@ -153,6 +161,7 @@ export function CaptureSheet({ photo, library, onCancel, onDone }: Props) {
         comment: comment.trim(),
       })
     } catch (e) {
+      setBusy(false)
       setError(e instanceof Error ? e.message : '贴纸生成失败')
       setPhase('error')
     }
@@ -173,11 +182,11 @@ export function CaptureSheet({ photo, library, onCancel, onDone }: Props) {
           <div className={'scan ' + phase}>
             {photoUrl && <img src={photoUrl} alt="" draggable={false} onError={() => setPhotoUrl(null)} />}
             <i className="scan-line" />
-            <svg className="scan-ants" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
-              <rect x="14" y="14" width="72" height="72" rx="10" pathLength="100" />
-            </svg>
+            <ScanFrameSvg phase={phase} className="scan-ants" />
             <span className="scan-scissors">
-              <b>{phase === 'think' ? '💭' : '✂️'}</b>
+              <b>
+                <Icon name={phase === 'think' ? 'thought' : 'scissors'} size={28} />
+              </b>
             </span>
           </div>
           <div className="loading-text" key={phase}>
@@ -194,7 +203,9 @@ export function CaptureSheet({ photo, library, onCancel, onDone }: Props) {
 
       {phase === 'error' && (
         <div className="capture-loading">
-          <div className="scissors">😵</div>
+          <div className="scissors">
+            <Icon name="dizzy" size={52} />
+          </div>
           <div className="loading-text">{error}</div>
           <button className="btn" onClick={onCancel}>
             返回
@@ -238,25 +249,75 @@ export function CaptureSheet({ photo, library, onCancel, onDone }: Props) {
             <div className="section-title">这是</div>
             <div className="guess-chips">
               {candidates.map((c) => (
-                <button key={c.category + c.name} className={thing?.name === c.name ? 'on' : ''} onClick={() => choose(c)}>
-                  {emojiOf(c)} {c.name}
+                <button
+                  key={c.category + c.name}
+                  className={!naming && !custom && thing?.category === c.category && thing?.name === c.name ? 'on' : ''}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    setCustom('')
+                    choose(c)
+                  }}
+                >
+                  <ThingIcon thing={c} size={16} /> {c.name}
                 </button>
               ))}
-              {naming || isCustom ? (
+              {naming ? (
                 <input
-                  autoFocus={naming}
+                  autoFocus
                   className="chip-input"
                   placeholder="自己写，比如 奶茶"
                   maxLength={10}
-                  value={isCustom ? thing!.name : ''}
-                  onChange={(e) => setThing(e.target.value ? { name: e.target.value, category: 'generic' } : null)}
-                  onBlur={(e) => choose(e.target.value.trim() ? { name: e.target.value.trim(), category: 'generic' } : null)}
+                  value={custom}
+                  onChange={(e) => {
+                    const v = e.target.value
+                    setCustom(v)
+                    setThing(v.trim() ? { name: v.trim(), category: 'generic' } : null)
+                  }}
+                  onBlur={(e) => {
+                    const trimmed = e.currentTarget.value.trim()
+                    if (trimmed) {
+                      setCustom(trimmed)
+                      choose({ name: trimmed, category: 'generic' })
+                    } else {
+                      setCustom('')
+                      choose(null)
+                    }
+                  }}
                   onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
                 />
+              ) : custom ? (
+                <>
+                  <button className="on" onClick={() => setNaming(true)}>
+                    <Icon name="edit" size={14} /> {custom}
+                  </button>
+                  {candidates.length === 0 && (
+                    <button
+                      onClick={() => {
+                        setCustom('')
+                        choose(null)
+                      }}
+                    >
+                      不写名字
+                    </button>
+                  )}
+                </>
               ) : (
-                <button onClick={() => setNaming(true)}>✏️ 自己写</button>
+                <button onClick={() => setNaming(true)}>
+                  <Icon name="edit" size={14} /> 自己写
+                </button>
               )}
-              {thing && !naming && !isCustom && <button onClick={() => choose(null)}>都不是</button>}
+              {candidates.length > 0 && (
+                <button
+                  className={!thing && !naming ? 'on' : ''}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    setCustom('')
+                    choose(null)
+                  }}
+                >
+                  都不是
+                </button>
+              )}
             </div>
             {!candidates.length && !thing && !naming && <div className="hint">这次没认出来，可以自己写一个名字</div>}
 
@@ -272,7 +333,7 @@ export function CaptureSheet({ photo, library, onCancel, onDone }: Props) {
                 }}
               >
                 <span className="dice" ref={diceRef}>
-                  🎲
+                  <Icon name="dice" size={16} />
                 </span>{' '}
                 换一句
               </button>
@@ -289,7 +350,7 @@ export function CaptureSheet({ photo, library, onCancel, onDone }: Props) {
                 setTouched(true)
               }}
             />
-            <div className="hint">贴上去之后，点一下贴纸就能看原图和这句评语</div>
+            <div className="hint">贴上去之后，点一下贴纸就能看大图和这句评语</div>
           </div>
           <div className="capture-foot">
             <button className="btn primary big" disabled={busy} onClick={confirm}>

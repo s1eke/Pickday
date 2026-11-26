@@ -90,6 +90,10 @@ textarea {
 
 /* ---------- 通用 ---------- */
 .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   height: 40px;
   padding: 0 18px;
   border-radius: 20px;
@@ -127,6 +131,9 @@ textarea {
   margin-left: auto;
 }
 .link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   color: var(--accent);
   font-weight: 600;
   font-size: 14px;
@@ -148,13 +155,80 @@ textarea {
   box-shadow: 0 1px 0 rgba(80, 50, 20, 0.05);
 }
 .card h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
   margin: 0 0 6px;
   font-size: 15.5px;
+}
+.card h3 svg {
+  color: var(--accent);
+  flex: none;
 }
 .p {
   margin: 0 0 10px;
   color: #6f5a49;
   font-size: 14px;
+}
+.p:last-child {
+  margin-bottom: 0;
+}
+.inline-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.inline-status svg {
+  color: var(--accent);
+  flex: none;
+}
+.brand-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  background: linear-gradient(135deg, #fffaf2 0%, #fff2e2 100%);
+  border: 1px solid var(--line);
+}
+.brand-card-logo {
+  flex: none;
+  filter: drop-shadow(0 3px 8px rgba(120, 65, 30, 0.16));
+}
+.brand-card-body {
+  flex: 1;
+  min-width: 0;
+}
+.brand-card-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.brand-card-top strong {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  color: var(--ink);
+}
+.ver-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 11px;
+  background: rgba(229, 143, 107, 0.14);
+  border: 1px solid rgba(229, 143, 107, 0.32);
+  color: #b86441;
+  font-family: ui-monospace, 'SFMono-Regular', 'JetBrains Mono', Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+}
+.brand-card-body p {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  color: var(--sub);
 }
 .row {
   display: flex;
@@ -304,13 +378,22 @@ textarea {
 .home-head {
   padding: 18px 20px 12px;
 }
+.home-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.home-logo {
+  flex: none;
+  filter: drop-shadow(0 2px 6px rgba(120, 65, 30, 0.16));
+}
 .home-head h1 {
   margin: 0;
   font-size: 26px;
   letter-spacing: 1px;
 }
 .home-head p {
-  margin: 2px 0 0;
+  margin: 4px 0 0;
   color: var(--sub);
   font-size: 13.5px;
 }
@@ -327,11 +410,16 @@ textarea {
   display: flex;
   gap: 8px;
   align-items: flex-start;
+  justify-content: space-between;
 }
 .banner button {
-  font-size: 18px;
-  line-height: 1;
-  padding: 2px 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
   color: var(--sub);
 }
 
@@ -347,11 +435,11 @@ textarea {
   text-align: left;
 }
 .today-emoji {
-  font-size: 44px;
   width: 72px;
   height: 72px;
   border-radius: 20px;
   background: #fff;
+  color: var(--ink);
   display: grid;
   place-items: center;
   flex: none;
@@ -392,6 +480,10 @@ textarea {
   color: var(--accent);
   font-weight: 600;
   margin-top: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  align-self: flex-start;
 }
 .today-actions {
   display: flex;
@@ -409,7 +501,10 @@ textarea {
 .cal-head button {
   width: 36px;
   height: 36px;
-  font-size: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
   color: var(--sub);
 }
 .cal-grid {
@@ -440,7 +535,9 @@ textarea {
   font-weight: 700;
 }
 .cal-mood {
-  font-size: 19px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   line-height: 1;
 }
 
@@ -470,7 +567,11 @@ textarea {
   box-shadow: 0 2px 8px rgba(80, 50, 20, 0.12);
   display: grid;
   place-items: center;
-  font-size: 34px;
+}
+.thumb-img > span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 .thumb-img img {
   width: 100%;
@@ -481,11 +582,14 @@ textarea {
 .thumb-meta {
   display: flex;
   justify-content: space-between;
-  align-items: baseline;
+  align-items: center;
   padding: 6px 2px 0;
   font-size: 13px;
 }
 .thumb-meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   color: var(--sub);
   font-size: 12px;
 }
@@ -522,20 +626,21 @@ textarea {
   align-items: center;
   font-size: 11.5px;
   color: var(--sub);
-  gap: 1px;
+  gap: 2px;
 }
 .tabbar button span {
-  font-size: 21px;
-  line-height: 1.2;
-  filter: grayscale(0.7);
-  opacity: 0.75;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 25px;
+  line-height: 1;
+  opacity: 0.82;
 }
 .tabbar button.on {
   color: var(--accent);
   font-weight: 700;
 }
 .tabbar button.on span {
-  filter: none;
   opacity: 1;
 }
 .tabbar .fab {
@@ -545,7 +650,7 @@ textarea {
   margin: -22px 10px 0;
   border-radius: 50%;
   background: var(--accent);
-  font-size: 26px;
+  color: #fff;
   display: grid;
   place-items: center;
   box-shadow: 0 4px 12px rgba(229, 143, 107, 0.5);
@@ -561,7 +666,7 @@ textarea {
 }
 .pick-row button {
   flex: 1;
-  padding: 18px 0;
+  padding: 16px 0;
   border-radius: 18px;
   background: #fff;
   border: 1.5px solid var(--line);
@@ -569,10 +674,17 @@ textarea {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
 }
 .pick-row span {
-  font-size: 32px;
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+  background: #fff3e6;
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 /* ---------- 贴纸库 ---------- */
@@ -588,6 +700,9 @@ textarea {
 }
 .chips button {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   padding: 5px 14px;
   border-radius: 16px;
   background: var(--card);
@@ -679,6 +794,9 @@ textarea {
   font-size: 12.5px;
 }
 .tb-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   min-width: 60px;
   height: 36px;
   padding: 0 10px;
@@ -687,11 +805,14 @@ textarea {
   text-align: left;
 }
 .tb-btn.accent {
+  justify-content: center;
+  gap: 4px;
+  padding: 0 13px;
   background: var(--accent);
   color: #fff;
   border-radius: 18px;
   text-align: center;
-  min-width: 58px;
+  min-width: 62px;
 }
 .tb-btn.ghost {
   visibility: hidden;
@@ -704,7 +825,9 @@ textarea {
 .tb-icon {
   width: 38px;
   height: 36px;
-  font-size: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   color: #7d6756;
 }
 
@@ -765,7 +888,8 @@ textarea {
   right: 12px;
   top: 35px;
   transform: translateY(-50%);
-  font-size: 20px;
+  display: inline-flex;
+  align-items: center;
   line-height: 1;
   padding: 8px 6px;
   white-space: nowrap;
@@ -792,7 +916,10 @@ textarea {
   line-height: 1.8;
 }
 .stage-empty .big {
-  font-size: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 6px;
 }
 
 .item {
@@ -859,8 +986,6 @@ textarea {
   padding: 2px 0;
 }
 .tool span {
-  font-size: 22px;
-  line-height: 1.25;
   width: 40px;
   height: 34px;
   display: grid;
@@ -869,6 +994,7 @@ textarea {
 }
 .tool.primary span {
   background: var(--accent);
+  color: #fff;
   box-shadow: 0 2px 6px rgba(229, 143, 107, 0.45);
 }
 .tool:active span {
@@ -908,11 +1034,14 @@ textarea {
 .emoji-row button {
   width: 44px;
   height: 44px;
-  font-size: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border-radius: 14px;
 }
 .emoji-row button.on {
   background: #ffe3cf;
+  box-shadow: inset 0 0 0 1.5px rgba(229, 143, 107, 0.45);
 }
 
 .tip-textarea {
@@ -982,7 +1111,10 @@ textarea {
   text-align: center;
 }
 .scissors {
-  font-size: 54px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
   animation:
     pop-in 0.45s var(--spring) backwards,
     snip 0.9s ease-in-out 0.45s infinite alternate;
@@ -1141,6 +1273,11 @@ textarea {
   font-size: 14px;
   color: #7d6756;
 }
+.guess-chips button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
 .guess-chips button.on {
   background: var(--accent);
   border-color: var(--accent);
@@ -1174,7 +1311,7 @@ textarea {
   margin-top: 6px;
 }
 
-/* ---------- 点开贴纸：原图 + 底部评语 ---------- */
+/* ---------- 点开贴纸：贴纸大图 + 底部评语 ---------- */
 .viewer {
   position: fixed;
   left: 0;
@@ -1187,7 +1324,15 @@ textarea {
   z-index: 45;
   display: flex;
   flex-direction: column;
-  background: #1d1712;
+  background-color: #efe3d2;
+  background-image:
+    linear-gradient(rgba(125, 103, 86, 0.08) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(125, 103, 86, 0.08) 1px, transparent 1px),
+    radial-gradient(circle at 50% 42%, rgba(255, 250, 242, 0.5) 0%, rgba(239, 227, 210, 0) 72%);
+  background-size:
+    20px 20px,
+    20px 20px,
+    100% 100%;
   animation: fade 0.22s ease-out;
 }
 .viewer.closing {
@@ -1206,10 +1351,12 @@ textarea {
   z-index: 1;
   width: 36px;
   height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border-radius: 50%;
-  background: rgba(0, 0, 0, 0.45);
-  color: #fff;
-  font-size: 16px;
+  background: rgba(74, 56, 44, 0.1);
+  color: var(--ink);
 }
 .viewer-img {
   flex: 1;
@@ -1217,7 +1364,7 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding-top: var(--safe-t);
+  padding: calc(16px + var(--safe-t)) 24px 16px;
 }
 .viewer-img img {
   max-width: 100%;
@@ -1238,27 +1385,32 @@ textarea {
   }
 }
 .viewer-img img.is-sticker {
-  max-width: 78%;
-  max-height: 78%;
-  filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.5));
+  max-width: 82%;
+  max-height: 82%;
+  filter: drop-shadow(0 8px 20px rgba(80, 50, 20, 0.24));
 }
 .viewer-foot {
   flex: none;
   background: var(--card);
+  border-top: 1px solid var(--line);
   border-radius: 20px 20px 0 0;
   padding: 14px 18px calc(12px + var(--safe-b));
+  box-shadow: 0 -6px 24px rgba(80, 50, 20, 0.08);
   animation: sheet-in 0.42s var(--out);
 }
 .viewer-meta {
   display: flex;
   justify-content: space-between;
-  align-items: baseline;
+  align-items: center;
   gap: 10px;
   font-size: 13px;
   color: var(--sub);
   margin-bottom: 6px;
 }
 .viewer-meta b {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-size: 15px;
   color: var(--ink);
 }
@@ -1292,6 +1444,9 @@ textarea {
   margin-top: 10px;
 }
 .viewer-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   color: var(--accent);
   font-size: 14px;
   padding: 4px 0;
@@ -1387,7 +1542,11 @@ textarea {
   }
 }
 .flame {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: -2px;
+  color: #e26d42;
   transform-origin: 50% 90%;
   animation: flame 0.7s ease-in-out infinite alternate;
 }
@@ -1426,7 +1585,6 @@ button.today-card:active {
   animation: fade 0.35s ease-out;
 }
 .today-text i {
-  display: inline-block;
   animation: nudge 1.4s ease-in-out infinite alternate;
 }
 @keyframes nudge {
@@ -1485,7 +1643,6 @@ button.today-card:active {
   }
 }
 .cal-mood {
-  display: inline-block;
   animation: pop-in 0.5s var(--spring) 0.2s backwards;
 }
 
@@ -1515,10 +1672,8 @@ button.today-card:active {
   position: relative;
 }
 .tabbar button span {
-  display: inline-block;
   transition:
     transform 0.25s var(--spring),
-    filter 0.25s,
     opacity 0.25s;
 }
 .tabbar button:active span {
@@ -1606,7 +1761,6 @@ button.today-card:active {
   transform: scale(0.93);
 }
 .pick-row span {
-  display: inline-block;
   animation: wiggle 2.6s ease-in-out 0.6s infinite;
 }
 .pick-row button:nth-child(2) span {
@@ -1735,7 +1889,9 @@ button.today-card:active {
   animation: sticker-float 2.6s ease-in-out infinite alternate;
 }
 .pop-swap {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   animation: pop-in 0.45s var(--spring);
 }
 
@@ -1889,6 +2045,9 @@ button.today-card:active {
   width: 20px;
   height: 20px;
   margin: -10px 0 0 -10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   font-size: 17px;
   line-height: 20px;
   text-align: center;
@@ -1994,11 +2153,12 @@ button.today-card:active {
   inset: 0;
   width: 100%;
   height: 100%;
+  color: #fff;
   opacity: 0;
   transition: opacity 0.35s;
   filter: drop-shadow(0 0 1.5px rgba(0, 0, 0, 0.55));
 }
-.scan-ants rect {
+.scan-ants [pathLength] {
   fill: none;
   stroke: #fff;
   stroke-width: 1.5;
@@ -2015,7 +2175,10 @@ button.today-card:active {
 .scan.think .scan-ants {
   opacity: 1;
 }
-.scan.think .scan-ants rect {
+.scan.think .scan-ants {
+  color: #ffe08a;
+}
+.scan.think .scan-ants [pathLength] {
   stroke: #ffe08a;
 }
 /* 剪刀走的那一圈和虚线框重合（四周各留 14%） */
@@ -2036,11 +2199,12 @@ button.today-card:active {
   width: 34px;
   height: 34px;
   margin: -17px 0 0 -17px;
-  font-size: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
   font-weight: 400;
-  line-height: 34px;
-  text-align: center;
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.4));
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45));
   animation: scissors-path 2.2s linear infinite;
 }
 @keyframes scissors-path {
@@ -2179,7 +2343,9 @@ button.today-card:active {
   }
 }
 .dice {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 .link {
   transition: opacity 0.15s;

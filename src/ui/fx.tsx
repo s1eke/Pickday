@@ -1,6 +1,6 @@
-// 动效小工具：退场动画、数字滚动、打字机、星星迸发、跟手倾斜
+// 动效小工具：退场动画、数字滚动、打字机、星芒迸发、跟手倾斜
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { CSSProperties, RefObject } from 'react'
+import type { CSSProperties, JSX, RefObject } from 'react'
 
 /** 系统开了「减少动态效果」就别折腾了 */
 export const reducedMotion = () =>
@@ -93,9 +93,68 @@ export function TypeText({ text }: { text: string }) {
   )
 }
 
-const SPARKS = ['✨', '⭐', '✨', '💫', '✨', '🌟', '✨', '⭐']
+const SPARK_COUNT = 8
 
-/** 以自己所在位置为中心迸出一圈小星星，播完后由父级移除 */
+function SparkVector({ kind }: { kind: number }): JSX.Element {
+  switch (kind % 4) {
+    case 0:
+      // 暖金四角星芒 #f5b855
+      return (
+        <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+          <path
+            d="M10 1.6L12.1 7.9L18.4 10L12.1 12.1L10 18.4L7.9 12.1L1.6 10L7.9 7.9L10 1.6Z"
+            fill="#f5b855"
+            stroke="#4a382c"
+            strokeWidth="0.9"
+            strokeLinejoin="round"
+          />
+          <circle cx="10" cy="10" r="1.4" fill="#fffaf2" />
+        </svg>
+      )
+    case 1:
+      // 陶土珊瑚五角贴纸星 #e58f6b
+      return (
+        <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+          <path
+            d="M10 2.2L12.15 6.85L17.2 7.5L13.5 11.05L14.45 16.1L10 13.65L5.55 16.1L6.5 11.05L2.8 7.5L7.85 6.85L10 2.2Z"
+            fill="#e58f6b"
+            stroke="#4a382c"
+            strokeWidth="0.9"
+            strokeLinejoin="round"
+          />
+        </svg>
+      )
+    case 2:
+      // 鼠尾草薄荷十字微闪 #8ecfc0
+      return (
+        <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+          <path
+            d="M9.5 2.4L11.1 7.9L16.6 9.5L11.1 11.1L9.5 16.6L7.9 11.1L2.4 9.5L7.9 7.9L9.5 2.4Z"
+            fill="#8ecfc0"
+            stroke="#4a382c"
+            strokeWidth="0.9"
+            strokeLinejoin="round"
+          />
+          <circle cx="15.8" cy="4.2" r="1.3" fill="#ffd88a" />
+        </svg>
+      )
+    default:
+      // 柔琥珀六瓣星辉 #ffd88a
+      return (
+        <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+          <path
+            d="M10 1.8L11.7 6.8L16.8 5.2L13.4 9.6L16.8 14L11.7 12.4L10 17.4L8.3 12.4L3.2 14L6.6 9.6L3.2 5.2L8.3 6.8L10 1.8Z"
+            fill="#ffd88a"
+            stroke="#4a382c"
+            strokeWidth="0.85"
+            strokeLinejoin="round"
+          />
+        </svg>
+      )
+  }
+}
+
+/** 以自己所在位置为中心迸出一圈小星芒，播完后由父级移除 */
 export function Sparkles({
   x,
   y,
@@ -110,10 +169,16 @@ export function Sparkles({
 }) {
   // 角度、距离在挂载时定下来，重渲染不变
   const [parts] = useState(() =>
-    SPARKS.map((ch, i) => {
-      const a = (i / SPARKS.length) * Math.PI * 2 + Math.random() * 0.5
+    Array.from({ length: SPARK_COUNT }, (_, i) => {
+      const a = (i / SPARK_COUNT) * Math.PI * 2 + Math.random() * 0.5
       const d = (58 + Math.random() * 34) * size
-      return { ch, dx: Math.cos(a) * d, dy: Math.sin(a) * d, s: 0.7 + Math.random() * 0.7, delay: delay + Math.random() * 90 }
+      return {
+        kind: i % 4,
+        dx: Math.cos(a) * d,
+        dy: Math.sin(a) * d,
+        s: 0.75 + Math.random() * 0.65,
+        delay: delay + Math.random() * 90,
+      }
     }),
   )
   return (
@@ -124,7 +189,7 @@ export function Sparkles({
           key={i}
           style={cssVars({ '--dx': p.dx + 'px', '--dy': p.dy + 'px', '--s': p.s * size, animationDelay: p.delay + 'ms' })}
         >
-          {p.ch}
+          <SparkVector kind={p.kind} />
         </span>
       ))}
     </div>

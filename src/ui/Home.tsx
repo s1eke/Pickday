@@ -4,7 +4,9 @@ import { cnDate, dateKey, friendlyDate, monthCells, parseKey, weekday } from '..
 import { isIOS, isNative, isStandalone } from '../lib/platform'
 import { getThumb } from '../lib/store'
 import type { Page } from '../lib/types'
+import { AppLogo } from './Logo'
 import { cssVars } from './fx'
+import { Icon, MoodIcon, WeatherIcon } from './icons'
 
 function useThumb(page: Page | undefined): string | null {
   const [url, setUrl] = useState<string | null>(null)
@@ -29,12 +31,21 @@ function Thumb({ page, index, onClick }: { page: Page; index: number; onClick: (
   const url = useThumb(page)
   return (
     <button className="thumb-card" style={cssVars({ '--i': Math.min(index, 8) })} onClick={onClick}>
-      <div className="thumb-img">{url ? <img src={url} alt="" /> : <span>{page.mood}</span>}</div>
+      <div className="thumb-img">
+        {url ? (
+          <img src={url} alt="" />
+        ) : (
+          <span>
+            <MoodIcon value={page.mood} size={36} />
+          </span>
+        )}
+      </div>
       <div className="thumb-meta">
         <b>{friendlyDate(page.date)}</b>
         <span>
-          {weekday(page.date)} {page.weather}
-          {page.mood}
+          {weekday(page.date)}
+          <WeatherIcon value={page.weather} size={15} />
+          <MoodIcon value={page.mood} size={15} />
         </span>
       </div>
     </button>
@@ -88,13 +99,19 @@ export function Home({ pages, onOpen, onCapture }: Props) {
     <div className="home">
       <header className="home-head">
         <div>
-          <h1>拾光</h1>
+          <div className="home-brand">
+            <AppLogo size={36} variant="badge" className="home-logo" />
+            <h1>拾光</h1>
+          </div>
           <p>
             {cnDate(today)} {weekday(today)}
             {streak > 1 && (
               <em>
                 {' '}
-                · 已连续记录 {streak} 天 <span className="flame">🔥</span>
+                · 已连续记录 {streak} 天{' '}
+                <span className="flame">
+                  <Icon name="flame" size={15} />
+                </span>
               </em>
             )}
           </p>
@@ -113,7 +130,7 @@ export function Home({ pages, onOpen, onCapture }: Props) {
               setIosHint(false)
             }}
           >
-            ×
+            <Icon name="close" size={16} />
           </button>
         </div>
       )}
@@ -127,12 +144,16 @@ export function Home({ pages, onOpen, onCapture }: Props) {
               {todayPage.items.filter((i) => i.kind === 'sticker').length} 张贴纸 ·{' '}
               {todayPage.items.filter((i) => i.kind === 'sticker' && i.comment).length} 句评语
             </span>
-            <i>继续写 ›</i>
+            <i>
+              继续写 <Icon name="chevron-right" size={15} />
+            </i>
           </div>
         </button>
       ) : (
         <div className="today-card">
-          <div className="today-emoji">📷</div>
+          <div className="today-emoji">
+            <Icon name="camera-illust" size={40} />
+          </div>
           <div className="today-text">
             <b>今天还没有记录</b>
             <span>拍一样今天遇到的小东西，自动抠成贴纸、配一句评语</span>
@@ -151,13 +172,13 @@ export function Home({ pages, onOpen, onCapture }: Props) {
       <section className="card">
         <div className="cal-head">
           <button onClick={() => shiftMonth(-1)} aria-label="上个月">
-            ‹
+            <Icon name="chevron-left" size={20} />
           </button>
           <b>
             {ym.y} 年 {ym.m + 1} 月
           </b>
           <button onClick={() => shiftMonth(1)} disabled={isThisMonth} aria-label="下个月">
-            ›
+            <Icon name="chevron-right" size={20} />
           </button>
         </div>
         <div className={'cal-grid ' + calDir} key={`${ym.y}-${ym.m}`}>
@@ -177,7 +198,13 @@ export function Home({ pages, onOpen, onCapture }: Props) {
                 className={'cal-day' + (key === today ? ' today' : '') + (p ? ' has' : '')}
                 onClick={() => onOpen(key)}
               >
-                {p ? <span className="cal-mood">{p.mood}</span> : parseKey(key).getDate()}
+                {p ? (
+                  <span className="cal-mood">
+                    <MoodIcon value={p.mood} size={22} />
+                  </span>
+                ) : (
+                  parseKey(key).getDate()
+                )}
               </button>
             )
           })}

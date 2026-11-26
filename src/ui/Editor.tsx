@@ -1,6 +1,6 @@
-// 手账编辑页：一天一页，贴纸和文字都可以拖动、双指缩放旋转；点一下贴纸看原图和评语
+// 手账编辑页：一天一页，贴纸和文字都可以拖动、双指缩放旋转；点一下贴纸看大图和评语
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { PointerEvent as RPointerEvent } from 'react'
+import type { PointerEvent as RPointerEvent, ReactNode } from 'react'
 import { cnDate, weekday } from '../lib/dates'
 import { primeImageUrl } from '../lib/images'
 import { pickPhoto, shareFile } from '../lib/platform'
@@ -14,10 +14,18 @@ import { CaptureSheet } from './CaptureSheet'
 import type { CaptureResult } from './CaptureSheet'
 import { Sheet, StickerImg, TipView, toast } from './common'
 import { Sparkles, cssVars } from './fx'
+import {
+  Icon,
+  MOOD_KEYS,
+  MOOD_LABELS,
+  MoodIcon,
+  WEATHER_KEYS,
+  WEATHER_LABELS,
+  WeatherIcon,
+  normalizeMood,
+  normalizeWeather,
+} from './icons'
 import { Viewer } from './Viewer'
-
-const WEATHERS = ['☀️', '⛅', '☁️', '🌧️', '⛈️', '❄️', '🌫️', '🌈']
-const MOODS = ['😊', '🥰', '😎', '🤤', '😴', '🥱', '😢', '😡', '🤒', '🤯']
 
 // 新贴纸依次落在这些位置，避免全叠在一起
 const SLOTS: [number, number][] = [
@@ -336,7 +344,7 @@ export function Editor({ date, initialPhoto, initialSticker, onBack }: Props) {
       const now = Date.now()
       const isDouble = lastTap.current.id === g.id && now - lastTap.current.t < 380
       lastTap.current = { id: g.id, t: now }
-      if (g.start.kind === 'sticker') setViewing(g.id) // 点一下贴纸：看原图和评语
+      if (g.start.kind === 'sticker') setViewing(g.id) // 点一下贴纸：看大图和评语
       else if (isDouble) setSheet('tip')
     }
   }
@@ -350,7 +358,6 @@ export function Editor({ date, initialPhoto, initialSticker, onBack }: Props) {
       id: uid(),
       kind: 'sticker',
       imgId: meta.imgId,
-      photoId: meta.photoId,
       w: Math.round(meta.w * f),
       h: Math.round(meta.h * f),
       x: sx + rand(-8, 8),
@@ -364,14 +371,8 @@ export function Editor({ date, initialPhoto, initialSticker, onBack }: Props) {
     setPhoto(null)
     const imgId = await saveImage(r.blob)
     primeImageUrl(imgId, r.blob)
-    let photoId: string | undefined
-    if (r.photo) {
-      photoId = await saveImage(r.photo)
-      primeImageUrl(photoId, r.photo)
-    }
     const meta: StickerMeta = {
       imgId,
-      photoId,
       w: r.w,
       h: r.h,
       label: r.thing?.name,
@@ -385,7 +386,7 @@ export function Editor({ date, initialPhoto, initialSticker, onBack }: Props) {
     land(st)
     commit((p) => ({ ...p, items: [...p.items, st] }))
     setSel(null)
-    toast('贴好啦，点一下贴纸可以看原图和评语')
+    toast('贴好啦，点一下贴纸可以看大图和评语')
   }
 
   const takePhoto = async (source: 'camera' | 'album') => {
@@ -499,17 +500,25 @@ export function Editor({ date, initialPhoto, initialSticker, onBack }: Props) {
     <div className="editor">
       <header className="topbar">
         <button className="tb-btn" onClick={back} aria-label="返回">
-          ‹ 返回
+          <Icon name="chevron-left" size={18} />
+          返回
         </button>
         <div className="tb-title">
           {cnDate(date)} <small>{weekday(date)}</small>
         </div>
         <div className="tb-actions">
           <button className="tb-icon" disabled={!canUndo} onClick={undo} aria-label="撤销">
-            ↶
+            <Icon name="undo" size={20} />
           </button>
           <button className="tb-btn accent" disabled={!page?.items.length || exporting} onClick={exportPage}>
-            {exporting ? '…' : '分享'}
+            {exporting ? (
+              '…'
+            ) : (
+              <>
+                <Icon name="share" size={15} />
+                分享
+              </>
+            )}
           </button>
         </div>
       </header>
@@ -538,7 +547,8 @@ export function Editor({ date, initialPhoto, initialSticker, onBack }: Props) {
                   aria-label="天气和心情"
                 >
                   <span className="pop-swap" key={page.weather + page.mood}>
-                    {page.weather} {page.mood}
+                    <WeatherIcon value={page.weather} size={20} />
+                    <MoodIcon value={page.mood} size={20} />
                   </span>
                 </button>
                 <i style={{ borderColor: ink }} />
@@ -546,7 +556,9 @@ export function Editor({ date, initialPhoto, initialSticker, onBack }: Props) {
 
               {page.items.length === 0 && (
                 <div className="stage-empty" style={{ color: ink }}>
-                  <div className="big">📷</div>
+                  <div className="big">
+                    <Icon name="camera-illust" size={46} />
+                  </div>
                   拍一张今天的小东西
                   <br />
                   自动抠成贴纸、配一句评语
@@ -597,7 +609,7 @@ export function Editor({ date, initialPhoto, initialSticker, onBack }: Props) {
                   }}
                 >
                   <div className="handle" data-handle>
-                    ⤡
+                    <Icon name="resize-handle" size={15} />
                   </div>
                 </div>
               )}
@@ -610,24 +622,24 @@ export function Editor({ date, initialPhoto, initialSticker, onBack }: Props) {
       {selected ? (
         <nav className="toolbar" key="selected">
           {selected.kind === 'tip' ? (
-            <Tool icon="✏️" label="编辑" onClick={() => setSheet('tip')} />
+            <Tool icon={<Icon name="edit" size={21} />} label="编辑" onClick={() => setSheet('tip')} />
           ) : (
-            <Tool icon="🔍" label="查看" onClick={() => setViewing(selected.id)} />
+            <Tool icon={<Icon name="search" size={21} />} label="查看" onClick={() => setViewing(selected.id)} />
           )}
-          <Tool icon="⬆️" label="上移" onClick={() => reorder(1)} />
-          <Tool icon="⬇️" label="下移" onClick={() => reorder(-1)} />
-          <Tool icon="➕" label="复制" onClick={duplicate} />
-          <Tool icon="🗑️" label="删除" onClick={removeSel} />
-          <Tool icon="✅" label="完成" onClick={() => setSel(null)} />
+          <Tool icon={<Icon name="layer-up" size={21} />} label="上移" onClick={() => reorder(1)} />
+          <Tool icon={<Icon name="layer-down" size={21} />} label="下移" onClick={() => reorder(-1)} />
+          <Tool icon={<Icon name="copy" size={21} />} label="复制" onClick={duplicate} />
+          <Tool icon={<Icon name="trash" size={21} />} label="删除" onClick={removeSel} />
+          <Tool icon={<Icon name="check" size={21} />} label="完成" onClick={() => setSel(null)} />
         </nav>
       ) : (
         <nav className="toolbar" key="main">
-          <Tool icon="📷" label="拍照" primary onClick={() => takePhoto('camera')} />
-          <Tool icon="🖼️" label="相册" onClick={() => takePhoto('album')} />
-          <Tool icon="⭐" label="贴纸" onClick={() => setSheet('library')} />
-          <Tool icon="✏️" label="文字" onClick={addText} />
-          <Tool icon="📄" label="纸张" onClick={() => setSheet('paper')} />
-          <Tool icon="🌤️" label="心情" onClick={() => setSheet('mood')} />
+          <Tool icon={<Icon name="camera" size={21} />} label="拍照" primary onClick={() => takePhoto('camera')} />
+          <Tool icon={<Icon name="album" size={21} />} label="相册" onClick={() => takePhoto('album')} />
+          <Tool icon={<Icon name="stickers" size={21} />} label="贴纸" onClick={() => setSheet('library')} />
+          <Tool icon={<Icon name="text" size={21} />} label="文字" onClick={addText} />
+          <Tool icon={<Icon name="paper" size={21} />} label="纸张" onClick={() => setSheet('paper')} />
+          <Tool icon={<Icon name="mood" size={21} />} label="心情" onClick={() => setSheet('mood')} />
         </nav>
       )}
 
@@ -651,16 +663,28 @@ export function Editor({ date, initialPhoto, initialSticker, onBack }: Props) {
       {sheet === 'mood' && page && (
         <Sheet title="今天的天气和心情" onClose={() => setSheet(null)}>
           <div className="emoji-row">
-            {WEATHERS.map((w) => (
-              <button key={w} className={page.weather === w ? 'on' : ''} onClick={() => commit((p) => ({ ...p, weather: w }))}>
-                {w}
+            {WEATHER_KEYS.map((w) => (
+              <button
+                key={w}
+                className={normalizeWeather(page.weather) === w ? 'on' : ''}
+                aria-label={WEATHER_LABELS[w]}
+                title={WEATHER_LABELS[w]}
+                onClick={() => commit((p) => ({ ...p, weather: w }))}
+              >
+                <WeatherIcon value={w} size={26} />
               </button>
             ))}
           </div>
           <div className="emoji-row">
-            {MOODS.map((m) => (
-              <button key={m} className={page.mood === m ? 'on' : ''} onClick={() => commit((p) => ({ ...p, mood: m }))}>
-                {m}
+            {MOOD_KEYS.map((m) => (
+              <button
+                key={m}
+                className={normalizeMood(page.mood) === m ? 'on' : ''}
+                aria-label={MOOD_LABELS[m]}
+                title={MOOD_LABELS[m]}
+                onClick={() => commit((p) => ({ ...p, mood: m }))}
+              >
+                <MoodIcon value={m} size={26} />
               </button>
             ))}
           </div>
@@ -743,7 +767,7 @@ export function Editor({ date, initialPhoto, initialSticker, onBack }: Props) {
   )
 }
 
-function Tool({ icon, label, onClick, primary }: { icon: string; label: string; onClick: () => void; primary?: boolean }) {
+function Tool({ icon, label, onClick, primary }: { icon: ReactNode; label: string; onClick: () => void; primary?: boolean }) {
   return (
     <button className={'tool' + (primary ? ' primary' : '')} onClick={onClick}>
       <span>{icon}</span>

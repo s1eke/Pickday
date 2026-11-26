@@ -11,7 +11,7 @@ const THUMB = 'thumb:'
 const LIB = 'library'
 
 export function emptyPage(date: string): Page {
-  return { date, paper: 'grid', weather: '☀️', mood: '😊', items: [], updatedAt: 0 }
+  return { date, paper: 'grid', weather: 'sunny', mood: 'happy', items: [], updatedAt: 0 }
 }
 
 export async function loadPage(date: string): Promise<Page> {
