@@ -1,0 +1,753 @@
+// 手账编辑页：一天一页，贴纸和文字都可以拖动、双指缩放旋转；点一下贴纸看原图和评语
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { PointerEvent as RPointerEvent } from 'react'
+import { cnDate, weekday } from '../lib/dates'
+import { primeImageUrl } from '../lib/images'
+import { pickPhoto, shareFile } from '../lib/platform'
+import { canvasToBlob, renderPage } from '../lib/render'
+import { trackSave } from '../lib/saver'
+import { addToLibrary, deletePage, loadLibrary, loadPage, saveImage, savePage, saveThumb } from '../lib/store'
+import { PAPERS, TIP_COLORS, TIP_FONT, TIP_STYLES, paperCss } from '../lib/tipstyle'
+import { PAGE_H, PAGE_W, uid } from '../lib/types'
+import type { Item, Page, PaperKind, StickerItem, StickerMeta, TipItem } from '../lib/types'
+import { CaptureSheet } from './CaptureSheet'
+import type { CaptureResult } from './CaptureSheet'
+import { Sheet, StickerImg, TipView, toast } from './common'
+import { Sparkles, cssVars } from './fx'
+import { Viewer } from './Viewer'
+
+const WEATHERS = ['☀️', '⛅', '☁️', '🌧️', '⛈️', '❄️', '🌫️', '🌈']
+const MOODS = ['😊', '🥰', '😎', '🤤', '😴', '🥱', '😢', '😡', '🤒', '🤯']
+
+// 新贴纸依次落在这些位置，避免全叠在一起
+const SLOTS: [number, number][] = [
+  [180, 225],
+  [130, 440],
+  [240, 430],
+  [112, 205],
+  [250, 195],
+  [180, 330],
+]
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
+const rand = (a: number, b: number) => a + Math.random() * (b - a)
+
+interface Pt {
+  x: number
+  y: number
+}
+
+interface Gesture {
+  id: string
+  mode: 'move' | 'handle'
+  start: Item
+  /** 挂在这张贴纸上的文字（手势开始时的状态），会跟着贴纸一起动 */
+  followers: TipItem[]
+  p0: Pt[]
+  moved: boolean
+}
+
+type SheetKind = null | 'paper' | 'mood' | 'library' | 'tip'
+
+interface Props {
+  date: string
+  /** 从首页带过来的、待处理的照片 */
+  initialPhoto?: Blob | null
+  /** 从贴纸库带过来的、要贴上的贴纸 */
+  initialSticker?: StickerMeta | null
+  onBack: () => void
+}
+
+export function Editor({ date, initialPhoto, initialSticker, onBack }: Props) {
+  const [page, setPage] = useState<Page | null>(null)
+  const [sel, setSel] = useState<string | null>(null)
+  const [sheet, setSheet] = useState<SheetKind>(null)
+  /** 正在点开看的贴纸 */
+  const [viewing, setViewing] = useState<string | null>(null)
+  const [photo, setPhoto] = useState<Blob | null>(initialPhoto ?? null)
+  const [library, setLibrary] = useState<StickerMeta[]>([])
+  const [k, setK] = useState(1)
+  const [canUndo, setCanUndo] = useState(false)
+  /** 正在被拖着走的元素：稍微「拎起来」一点 */
+  const [dragId, setDragId] = useState<string | null>(null)
+  /** 贴纸落到纸上时迸出的小星星 */
+  const [bursts, setBursts] = useState<{ key: string; x: number; y: number }[]>([])
+
+  const pageRef = useRef<Page | null>(null)
+  const selRef = useRef<string | null>(null)
+  const kRef = useRef(1)
+  const dirty = useRef(false)
+  const history = useRef<Page[]>([])
+  const wrapRef = useRef<HTMLDivElement>(null)
+  const stageRef = useRef<HTMLDivElement>(null)
+  const ptrs = useRef(new Map<number, Pt>())
+  const gest = useRef<Gesture | null>(null)
+  const lastTap = useRef({ id: '', t: 0 })
+  /** 打开页面时各元素错峰入场的延迟（毫秒），播完就清掉 */
+  const introDelay = useRef(new Map<string, number>())
+  /** 这次新贴上去的贴纸：入场用「啪地贴上」的动画 */
+  const fresh = useRef(new Set<string>())
+  const timers = useRef(new Set<ReturnType<typeof setTimeout>>())
+  pageRef.current = page
+  selRef.current = sel
+  kRef.current = k
+
+  // ---------- 动效 ----------
+  const later = (fn: () => void, ms: number) => {
+    const t = setTimeout(() => {
+      timers.current.delete(t)
+      fn()
+    }, ms)
+    timers.current.add(t)
+  }
+  useEffect(() => {
+    const all = timers.current
+    return () => {
+      all.forEach(clearTimeout)
+      all.clear()
+    }
+  }, [])
+
+  /** 新贴纸落下：啪地贴上，再迸一圈星星 */
+  const land = (st: StickerItem, delay = 0) => {
+    fresh.current.add(st.id)
+    later(() => {
+      const key = uid()
+      setBursts((b) => [...b, { key, x: st.x, y: st.y }])
+      later(() => setBursts((b) => b.filter((x) => x.key !== key)), 1000)
+    }, delay + 170)
+  }
+
+  // ---------- 加载 ----------
+  useEffect(() => {
+    let alive = true
+    Promise.all([loadPage(date), loadLibrary()]).then(([p, lib]) => {
+      if (!alive) return
+      // 纸先落下，上面的东西再一个个冒出来
+      introDelay.current = new Map(p.items.map((it, i) => [it.id, 160 + Math.min(i, 10) * 55]))
+      later(() => introDelay.current.clear(), 1600)
+      setPage(p)
+      setLibrary(lib)
+      if (initialSticker) {
+        const st = stickerFromMeta(initialSticker, p.items)
+        const delay = 220 + Math.min(p.items.length, 10) * 55
+        introDelay.current.set(st.id, delay)
+        land(st, delay)
+        dirty.current = true
+        setPage({ ...p, items: [...p.items, st] })
+      }
+    })
+    return () => {
+      alive = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [date])
+
+  // ---------- 自适应缩放 ----------
+  useLayoutEffect(() => {
+    const el = wrapRef.current
+    if (!el) return
+    const fit = () => {
+      const w = el.clientWidth - 24
+      const h = el.clientHeight - 20
+      if (w > 0 && h > 0) setK(Math.min(w / PAGE_W, h / PAGE_H))
+    }
+    fit()
+    const ro = new ResizeObserver(fit)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+
+  // ---------- 保存 ----------
+  const persist = useCallback(async (p: Page, withThumb: boolean) => {
+    if (p.items.length === 0) {
+      await deletePage(p.date) // 空白页不留记录
+      return
+    }
+    await savePage(p)
+    if (withThumb) {
+      const canvas = await renderPage(p, 1)
+      await saveThumb(p.date, await canvasToBlob(canvas, 'image/jpeg', 0.82))
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!page || !dirty.current) return
+    const t = setTimeout(() => trackSave(persist(page, false)), 500)
+    return () => clearTimeout(t)
+  }, [page, persist])
+
+  // 离开时（包括按系统返回键）把页面和缩略图都存好
+  useEffect(
+    () => () => {
+      const p = pageRef.current
+      if (p && dirty.current) trackSave(persist(p, true))
+    },
+    [persist],
+  )
+
+  // ---------- 修改 ----------
+  const snapshot = () => {
+    if (!pageRef.current) return
+    history.current.push(pageRef.current)
+    if (history.current.length > 40) history.current.shift()
+    setCanUndo(true)
+  }
+
+  const commit = (fn: (p: Page) => Page, record = true) => {
+    if (!pageRef.current) return
+    if (record) snapshot()
+    dirty.current = true
+    setPage((p) => (p ? { ...fn(p), updatedAt: Date.now() } : p))
+  }
+
+  const patchItem = (id: string, patch: Partial<Item>, record = false) =>
+    commit((p) => ({ ...p, items: p.items.map((it) => (it.id === id ? ({ ...it, ...patch } as Item) : it)) }), record)
+
+  const undo = () => {
+    const prev = history.current.pop()
+    if (!prev) return
+    dirty.current = true
+    setPage({ ...prev, updatedAt: Date.now() })
+    setSel(null)
+    setCanUndo(history.current.length > 0)
+  }
+
+  // ---------- 手势 ----------
+  const begin = (id: string, mode: Gesture['mode'], moved = false) => {
+    const start = pageRef.current?.items.find((it) => it.id === id)
+    if (!start) return
+    const followers =
+      start.kind === 'sticker'
+        ? (pageRef.current!.items.filter((it) => it.kind === 'tip' && it.anchor === id) as TipItem[])
+        : []
+    gest.current = { id, mode, start, followers, p0: [...ptrs.current.values()].map((p) => ({ ...p })), moved }
+  }
+
+  const onPointerDown = (e: RPointerEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement
+    const onHandle = !!target.closest('[data-handle]')
+    const hitId = target.closest<HTMLElement>('[data-id]')?.dataset.id ?? null
+    stageRef.current?.setPointerCapture(e.pointerId)
+    ptrs.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+
+    if (onHandle && selRef.current) {
+      begin(selRef.current, 'handle')
+    } else if (ptrs.current.size === 1) {
+      if (hitId) {
+        setSel(hitId)
+        selRef.current = hitId
+        begin(hitId, 'move')
+      } else {
+        gest.current = null
+      }
+    } else if (ptrs.current.size === 2 && selRef.current) {
+      // 第二根手指落下：对选中的元素做缩放 / 旋转（手指不必都按在元素上）
+      begin(selRef.current, 'move', gest.current?.moved)
+    }
+  }
+
+  const onPointerMove = (e: RPointerEvent<HTMLDivElement>) => {
+    if (!ptrs.current.has(e.pointerId)) return
+    ptrs.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    const g = gest.current
+    if (!g) return
+    const pts = [...ptrs.current.values()]
+    const scaleK = kRef.current
+    const s = g.start
+    let next: Partial<Item>
+
+    if (g.mode === 'handle') {
+      const rect = stageRef.current!.getBoundingClientRect()
+      const cx = rect.left + s.x * scaleK
+      const cy = rect.top + s.y * scaleK
+      const v0 = { x: g.p0[0].x - cx, y: g.p0[0].y - cy }
+      const v1 = { x: pts[0].x - cx, y: pts[0].y - cy }
+      const d0 = Math.hypot(v0.x, v0.y) || 1
+      next = {
+        scale: clamp((s.scale * Math.hypot(v1.x, v1.y)) / d0, 0.25, 5),
+        rot: s.rot + ((Math.atan2(v1.y, v1.x) - Math.atan2(v0.y, v0.x)) * 180) / Math.PI,
+      }
+    } else if (pts.length >= 2 && g.p0.length >= 2) {
+      const [a0, b0] = g.p0
+      const [a1, b1] = pts
+      const d0 = Math.hypot(b0.x - a0.x, b0.y - a0.y) || 1
+      const d1 = Math.hypot(b1.x - a1.x, b1.y - a1.y)
+      next = {
+        x: s.x + ((a1.x + b1.x) / 2 - (a0.x + b0.x) / 2) / scaleK,
+        y: s.y + ((a1.y + b1.y) / 2 - (a0.y + b0.y) / 2) / scaleK,
+        scale: clamp((s.scale * d1) / d0, 0.25, 5),
+        rot: s.rot + ((Math.atan2(b1.y - a1.y, b1.x - a1.x) - Math.atan2(b0.y - a0.y, b0.x - a0.x)) * 180) / Math.PI,
+      }
+    } else {
+      const dx = pts[0].x - g.p0[0].x
+      const dy = pts[0].y - g.p0[0].y
+      if (!g.moved && Math.hypot(dx, dy) < 4) return // 小抖动算点击
+      next = { x: s.x + dx / scaleK, y: s.y + dy / scaleK }
+    }
+
+    if (next.x !== undefined) next.x = clamp(next.x, 0, PAGE_W)
+    if (next.y !== undefined) next.y = clamp(next.y, 0, PAGE_H)
+    if (!g.moved) {
+      g.moved = true
+      snapshot()
+      if (g.mode === 'move') setDragId(g.id)
+    }
+    const patches = new Map<string, Partial<Item>>([[g.id, next]])
+    if (g.followers.length) {
+      // 贴纸怎么动，挂在它上面的文字就绕着贴纸中心做同样的平移 / 旋转 / 缩放
+      const ns = { ...s, ...next }
+      const dRot = ns.rot - s.rot
+      const ratio = ns.scale / s.scale
+      const cos = Math.cos((dRot * Math.PI) / 180)
+      const sin = Math.sin((dRot * Math.PI) / 180)
+      for (const f of g.followers) {
+        const vx = (f.x - s.x) * ratio
+        const vy = (f.y - s.y) * ratio
+        patches.set(f.id, {
+          x: clamp(ns.x + vx * cos - vy * sin, 0, PAGE_W),
+          y: clamp(ns.y + vx * sin + vy * cos, 0, PAGE_H),
+          rot: f.rot + dRot,
+          scale: clamp(f.scale * Math.sqrt(ratio), 0.25, 5), // 标签字号变化比贴纸温和一点
+        })
+      }
+    }
+    commit(
+      (p) => ({ ...p, items: p.items.map((it) => (patches.has(it.id) ? ({ ...it, ...patches.get(it.id) } as Item) : it)) }),
+      false,
+    )
+  }
+
+  const onPointerUp = (e: RPointerEvent<HTMLDivElement>) => {
+    if (!ptrs.current.delete(e.pointerId)) return
+    const g = gest.current
+    if (ptrs.current.size > 0) {
+      // 还有手指按着：以当前状态为新起点继续
+      if (g) begin(g.id, 'move', g.moved)
+      return
+    }
+    gest.current = null
+    setDragId(null)
+    if (!g) {
+      setSel(null) // 点了空白处
+      return
+    }
+    if (!g.moved && g.mode === 'move') {
+      const now = Date.now()
+      const isDouble = lastTap.current.id === g.id && now - lastTap.current.t < 380
+      lastTap.current = { id: g.id, t: now }
+      if (g.start.kind === 'sticker') setViewing(g.id) // 点一下贴纸：看原图和评语
+      else if (isDouble) setSheet('tip')
+    }
+  }
+
+  // ---------- 添加内容 ----------
+  function stickerFromMeta(meta: StickerMeta, existing: Item[], maxSide = 170): StickerItem {
+    const f = maxSide / Math.max(meta.w, meta.h)
+    const n = existing.filter((it) => it.kind === 'sticker').length
+    const [sx, sy] = SLOTS[n % SLOTS.length]
+    return {
+      id: uid(),
+      kind: 'sticker',
+      imgId: meta.imgId,
+      photoId: meta.photoId,
+      w: Math.round(meta.w * f),
+      h: Math.round(meta.h * f),
+      x: sx + rand(-8, 8),
+      y: sy + rand(-8, 8),
+      rot: rand(-6, 6),
+      scale: 1,
+    }
+  }
+
+  const onCaptureDone = async (r: CaptureResult) => {
+    setPhoto(null)
+    const imgId = await saveImage(r.blob)
+    primeImageUrl(imgId, r.blob)
+    let photoId: string | undefined
+    if (r.photo) {
+      photoId = await saveImage(r.photo)
+      primeImageUrl(photoId, r.photo)
+    }
+    const meta: StickerMeta = {
+      imgId,
+      photoId,
+      w: r.w,
+      h: r.h,
+      label: r.thing?.name,
+      category: r.thing?.category,
+      createdAt: Date.now(),
+    }
+    await addToLibrary(meta)
+    setLibrary((lib) => [meta, ...lib])
+    const st = stickerFromMeta(meta, pageRef.current?.items ?? [], r.style === 'polaroid' ? 150 : 170)
+    if (r.comment) st.comment = r.comment
+    land(st)
+    commit((p) => ({ ...p, items: [...p.items, st] }))
+    setSel(null)
+    toast('贴好啦，点一下贴纸可以看原图和评语')
+  }
+
+  const takePhoto = async (source: 'camera' | 'album') => {
+    const blob = await pickPhoto(source)
+    if (blob) setPhoto(blob)
+  }
+
+  const addText = () => {
+    const tip: TipItem = {
+      id: uid(),
+      kind: 'tip',
+      text: '写点什么',
+      style: 'hand',
+      color: TIP_COLORS[6],
+      x: PAGE_W / 2 + rand(-20, 20),
+      y: 110 + rand(-10, 30),
+      rot: rand(-3, 3),
+      scale: 1,
+    }
+    commit((p) => ({ ...p, items: [...p.items, tip] }))
+    setSel(tip.id)
+    setSheet('tip')
+  }
+
+  const addFromLibrary = (meta: StickerMeta) => {
+    const st = stickerFromMeta(meta, pageRef.current?.items ?? [])
+    land(st)
+    commit((p) => ({ ...p, items: [...p.items, st] }))
+    setSel(st.id)
+    setSheet(null)
+  }
+
+  // ---------- 选中元素的操作 ----------
+  const selected = page?.items.find((it) => it.id === sel) ?? null
+  const viewedItem = viewing ? page?.items.find((it) => it.id === viewing) : null
+  const viewed = viewedItem?.kind === 'sticker' ? viewedItem : null
+
+  // 选中元素的实际排版尺寸（文字的宽高由内容决定，得量一下）
+  const [selSize, setSelSize] = useState<{ w: number; h: number } | null>(null)
+  useLayoutEffect(() => {
+    const el = sel ? stageRef.current?.querySelector<HTMLElement>(`[data-id="${sel}"]`) : null
+    const next = el ? { w: el.offsetWidth, h: el.offsetHeight } : null
+    setSelSize((cur) => (cur?.w === next?.w && cur?.h === next?.h ? cur : next))
+  }, [sel, page])
+
+  const removeSel = () => {
+    if (!sel) return
+    // 删贴纸时，挂在它上面的文字也一起拿掉（可以撤销）
+    commit((p) => ({ ...p, items: p.items.filter((it) => it.id !== sel && !(it.kind === 'tip' && it.anchor === sel)) }))
+    setSel(null)
+    setSheet(null)
+  }
+
+  const reorder = (dir: 1 | -1) => {
+    if (!sel) return
+    commit((p) => {
+      const items = [...p.items]
+      const i = items.findIndex((it) => it.id === sel)
+      const j = clamp(i + dir, 0, items.length - 1)
+      if (i < 0 || i === j) return p
+      ;[items[i], items[j]] = [items[j], items[i]]
+      return { ...p, items }
+    })
+  }
+
+  const duplicate = () => {
+    if (!selected) return
+    const copy = { ...selected, id: uid(), x: clamp(selected.x + 18, 0, PAGE_W), y: clamp(selected.y + 18, 0, PAGE_H) }
+    commit((p) => ({ ...p, items: [...p.items, copy] }))
+    setSel(copy.id)
+  }
+
+  const closeTipSheet = () => {
+    setSheet(null)
+    if (selected?.kind === 'tip' && !selected.text.trim()) removeSel()
+  }
+
+  // ---------- 导出 ----------
+  const [exporting, setExporting] = useState(false)
+  /** 每点一次「分享」加一，让快门闪光重新播一遍（导出很快，不能跟着 exporting 走） */
+  const [snap, setSnap] = useState(0)
+  const exportPage = async () => {
+    if (!page || exporting) return
+    setExporting(true)
+    setSnap((n) => n + 1)
+    setSel(null)
+    try {
+      const canvas = await renderPage(page, 3)
+      const blob = await canvasToBlob(canvas, 'image/png')
+      const r = await shareFile(blob, `手账-${page.date}.png`, `${cnDate(page.date)}的手账`)
+      if (r === 'saved') toast('已保存图片')
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '导出失败')
+    } finally {
+      setExporting(false)
+    }
+  }
+
+  const back = async () => {
+    const p = pageRef.current
+    if (p && dirty.current) {
+      dirty.current = false
+      await trackSave(persist(p, true)).catch(() => undefined)
+    }
+    onBack()
+  }
+
+  const ink = PAPERS[page?.paper ?? 'grid'].ink
+
+  return (
+    <div className="editor">
+      <header className="topbar">
+        <button className="tb-btn" onClick={back} aria-label="返回">
+          ‹ 返回
+        </button>
+        <div className="tb-title">
+          {cnDate(date)} <small>{weekday(date)}</small>
+        </div>
+        <div className="tb-actions">
+          <button className="tb-icon" disabled={!canUndo} onClick={undo} aria-label="撤销">
+            ↶
+          </button>
+          <button className="tb-btn accent" disabled={!page?.items.length || exporting} onClick={exportPage}>
+            {exporting ? '…' : '分享'}
+          </button>
+        </div>
+      </header>
+
+      <div className="stage-wrap" ref={wrapRef}>
+        <div className="stage-box" style={{ width: PAGE_W * k, height: PAGE_H * k }}>
+          {page && (
+            <div
+              ref={stageRef}
+              className="stage"
+              style={{ width: PAGE_W, height: PAGE_H, transform: `scale(${k})`, ...paperCss(page.paper) }}
+              onPointerDown={onPointerDown}
+              onPointerMove={onPointerMove}
+              onPointerUp={onPointerUp}
+              onPointerCancel={onPointerUp}
+            >
+              <div className="page-head" style={{ color: ink, fontFamily: TIP_FONT }}>
+                <div className="ph-left">
+                  <span className="ph-date">{cnDate(date)}</span>
+                  <span className="ph-week">{weekday(date)}</span>
+                </div>
+                <button
+                  className="ph-mood"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={() => setSheet('mood')}
+                  aria-label="天气和心情"
+                >
+                  <span className="pop-swap" key={page.weather + page.mood}>
+                    {page.weather} {page.mood}
+                  </span>
+                </button>
+                <i style={{ borderColor: ink }} />
+              </div>
+
+              {page.items.length === 0 && (
+                <div className="stage-empty" style={{ color: ink }}>
+                  <div className="big">📷</div>
+                  拍一张今天的小东西
+                  <br />
+                  自动抠成贴纸、配一句评语
+                </div>
+              )}
+
+              {page.items.map((it) => {
+                return (
+                  <div
+                    key={it.id}
+                    data-id={it.id}
+                    className={'item ' + it.kind + (dragId === it.id ? ' dragging' : '')}
+                    style={{
+                      left: it.x,
+                      top: it.y,
+                      transform: `translate(-50%,-50%) rotate(${it.rot}deg) scale(${it.scale})`,
+                    }}
+                  >
+                    {/* 入场 / 拎起的动效都做在里面这层，不碰外层的定位变换 */}
+                    <div
+                      className={'item-in' + (fresh.current.has(it.id) ? ' slap' : '')}
+                      style={{ animationDelay: (introDelay.current.get(it.id) ?? 0) + 'ms' }}
+                    >
+                      {it.kind === 'sticker' ? (
+                        <StickerImg imgId={it.imgId} w={it.w} h={it.h} className="sticker-img" />
+                      ) : (
+                        <TipView text={it.text} style={it.style} color={it.color} />
+                      )}
+                    </div>
+                  </div>
+                )
+              })}
+
+              {/* 选中框单独画在最上层：不管元素被谁压着，缩放把手都点得到 */}
+              {bursts.map((b) => (
+                <Sparkles key={b.key} x={b.x} y={b.y} />
+              ))}
+
+              {selected && selSize && (
+                <div
+                  className={'sel-overlay' + (dragId ? ' dragging' : '')}
+                  style={{
+                    left: selected.x,
+                    top: selected.y,
+                    width: selSize.w * selected.scale + 10,
+                    height: selSize.h * selected.scale + 10,
+                    transform: `translate(-50%,-50%) rotate(${selected.rot}deg)`,
+                  }}
+                >
+                  <div className="handle" data-handle>
+                    ⤡
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+          {snap > 0 && <i className="shutter" key={snap} />}
+        </div>
+      </div>
+
+      {selected ? (
+        <nav className="toolbar" key="selected">
+          {selected.kind === 'tip' ? (
+            <Tool icon="✏️" label="编辑" onClick={() => setSheet('tip')} />
+          ) : (
+            <Tool icon="🔍" label="查看" onClick={() => setViewing(selected.id)} />
+          )}
+          <Tool icon="⬆️" label="上移" onClick={() => reorder(1)} />
+          <Tool icon="⬇️" label="下移" onClick={() => reorder(-1)} />
+          <Tool icon="➕" label="复制" onClick={duplicate} />
+          <Tool icon="🗑️" label="删除" onClick={removeSel} />
+          <Tool icon="✅" label="完成" onClick={() => setSel(null)} />
+        </nav>
+      ) : (
+        <nav className="toolbar" key="main">
+          <Tool icon="📷" label="拍照" primary onClick={() => takePhoto('camera')} />
+          <Tool icon="🖼️" label="相册" onClick={() => takePhoto('album')} />
+          <Tool icon="⭐" label="贴纸" onClick={() => setSheet('library')} />
+          <Tool icon="✏️" label="文字" onClick={addText} />
+          <Tool icon="📄" label="纸张" onClick={() => setSheet('paper')} />
+          <Tool icon="🌤️" label="心情" onClick={() => setSheet('mood')} />
+        </nav>
+      )}
+
+      {sheet === 'paper' && page && (
+        <Sheet title="换张纸" onClose={() => setSheet(null)}>
+          <div className="paper-grid">
+            {(Object.keys(PAPERS) as PaperKind[]).map((kind) => (
+              <button
+                key={kind}
+                className={'paper-swatch' + (page.paper === kind ? ' on' : '')}
+                onClick={() => commit((p) => ({ ...p, paper: kind }))}
+              >
+                <span style={paperCss(kind)} />
+                {PAPERS[kind].name}
+              </button>
+            ))}
+          </div>
+        </Sheet>
+      )}
+
+      {sheet === 'mood' && page && (
+        <Sheet title="今天的天气和心情" onClose={() => setSheet(null)}>
+          <div className="emoji-row">
+            {WEATHERS.map((w) => (
+              <button key={w} className={page.weather === w ? 'on' : ''} onClick={() => commit((p) => ({ ...p, weather: w }))}>
+                {w}
+              </button>
+            ))}
+          </div>
+          <div className="emoji-row">
+            {MOODS.map((m) => (
+              <button key={m} className={page.mood === m ? 'on' : ''} onClick={() => commit((p) => ({ ...p, mood: m }))}>
+                {m}
+              </button>
+            ))}
+          </div>
+        </Sheet>
+      )}
+
+      {sheet === 'library' && (
+        <Sheet title="我的贴纸" onClose={() => setSheet(null)}>
+          {library.length === 0 ? (
+            <div className="empty-note">还没有贴纸，拍一张照片就有啦</div>
+          ) : (
+            <div className="lib-grid">
+              {library.map((s, i) => (
+                <button
+                  key={s.imgId}
+                  className="lib-cell"
+                  style={cssVars({ '--i': Math.min(i, 11) })}
+                  onClick={() => addFromLibrary(s)}
+                >
+                  <StickerImg imgId={s.imgId} />
+                </button>
+              ))}
+            </div>
+          )}
+        </Sheet>
+      )}
+
+      {sheet === 'tip' && selected?.kind === 'tip' && (
+        <Sheet onClose={closeTipSheet}>
+          <textarea
+            className="tip-textarea"
+            autoFocus
+            rows={2}
+            maxLength={60}
+            placeholder="写点什么…"
+            value={selected.text}
+            onFocus={(e) => selected.text === '写点什么' && e.target.select()}
+            onChange={(e) => patchItem(selected.id, { text: e.target.value })}
+          />
+          <div className="style-row">
+            {TIP_STYLES.map((s) => (
+              <button
+                key={s.key}
+                className={selected.style === s.key ? 'on' : ''}
+                onClick={() => patchItem(selected.id, { style: s.key }, true)}
+              >
+                <TipView text={s.name} style={s.key} color={selected.color} />
+              </button>
+            ))}
+          </div>
+          <div className="color-row">
+            {TIP_COLORS.map((c) => (
+              <button
+                key={c}
+                className={selected.color === c ? 'on' : ''}
+                style={{ background: c }}
+                aria-label={'颜色 ' + c}
+                onClick={() => patchItem(selected.id, { color: c }, true)}
+              />
+            ))}
+            <button className="btn small" onClick={closeTipSheet}>
+              完成
+            </button>
+          </div>
+        </Sheet>
+      )}
+
+      {viewed && (
+        <Viewer
+          item={viewed}
+          meta={library.find((s) => s.imgId === viewed.imgId)}
+          library={library}
+          onChange={(comment) => patchItem(viewed.id, { comment }, true)}
+          onClose={() => setViewing(null)}
+        />
+      )}
+
+      {photo && <CaptureSheet photo={photo} library={library} onCancel={() => setPhoto(null)} onDone={onCaptureDone} />}
+    </div>
+  )
+}
+
+function Tool({ icon, label, onClick, primary }: { icon: string; label: string; onClick: () => void; primary?: boolean }) {
+  return (
+    <button className={'tool' + (primary ? ' primary' : '')} onClick={onClick}>
+      <span>{icon}</span>
+      {label}
+    </button>
+  )
+}

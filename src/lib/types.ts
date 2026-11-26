@@ -1,0 +1,65 @@
+export type PaperKind = 'grid' | 'dot' | 'line' | 'plain' | 'kraft' | 'pink'
+export type TipStyle = 'tape' | 'bubble' | 'tag' | 'hand' | 'stamp'
+
+/** 手账页的逻辑尺寸（所有坐标都用这个单位，显示时整体缩放） */
+export const PAGE_W = 360
+export const PAGE_H = 600
+
+interface BaseItem {
+  id: string
+  /** 中心点坐标 */
+  x: number
+  y: number
+  /** 旋转角度（度） */
+  rot: number
+  scale: number
+}
+
+export interface StickerItem extends BaseItem {
+  kind: 'sticker'
+  imgId: string
+  /** scale = 1 时的尺寸 */
+  w: number
+  h: number
+  /** 评语：点开贴纸时显示在图片下面 */
+  comment?: string
+  /** 拍下来的原图；点开贴纸时看的是它（老贴纸没有，就看贴纸本身） */
+  photoId?: string
+}
+
+export interface TipItem extends BaseItem {
+  kind: 'tip'
+  text: string
+  style: TipStyle
+  color: string
+  /** 挂在某张贴纸上的文字（旧版自动打的 tips）：拖动 / 缩放贴纸时跟着走，删贴纸时一起删 */
+  anchor?: string
+}
+
+export type Item = StickerItem | TipItem
+
+export interface Page {
+  /** YYYY-MM-DD，一天一页 */
+  date: string
+  paper: PaperKind
+  weather: string
+  mood: string
+  /** 数组顺序即层级，越靠后越在上面 */
+  items: Item[]
+  updatedAt: number
+}
+
+/** 贴纸库里的一张贴纸 */
+export interface StickerMeta {
+  imgId: string
+  /** 图片像素尺寸 */
+  w: number
+  h: number
+  /** 拍下来的原图 */
+  photoId?: string
+  label?: string
+  category?: string
+  createdAt: number
+}
+
+export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
