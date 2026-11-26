@@ -166,7 +166,6 @@ let primedModel: Uint8Array | string | null = null
 let primedVocab: LoadedVocab | null = null
 
 let visionSessionPromise: Promise<ort.InferenceSession> | null = null
-let legacySessionPromise: Promise<ort.InferenceSession> | null = null
 let vocabPromise: Promise<LoadedVocab> | null = null
 
 /** 初始化模型资源基础路径（Worker 收到 init 消息时调用） */
@@ -213,19 +212,6 @@ function getVisionSession(): Promise<ort.InferenceSession> {
   return visionSessionPromise
 }
 
-function getLegacySession(): Promise<ort.InferenceSession> {
-  if (!legacySessionPromise) {
-    legacySessionPromise = ort.InferenceSession.create(`${baseUrl}models/mobilenetv2-12-int8.onnx`, {
-      executionProviders: ['wasm'],
-      graphOptimizationLevel: 'all',
-    })
-    legacySessionPromise.catch(() => {
-      legacySessionPromise = null
-    })
-  }
-  return legacySessionPromise
-}
-
 function getVocab(): Promise<LoadedVocab> {
   if (primedVocab) return Promise.resolve(primedVocab)
   if (!vocabPromise) {
@@ -253,13 +239,9 @@ function getVocab(): Promise<LoadedVocab> {
   return vocabPromise
 }
 
-/** 预热开放词表视觉编码器与中文词表（失败时静默降级预热旧模型） */
+/** 预热开放词表视觉编码器与中文词表 */
 export async function warmupVision(): Promise<void> {
-  try {
-    await Promise.all([getVisionSession(), getVocab()])
-  } catch {
-    await getLegacySession().catch(() => undefined)
-  }
+  await Promise.all([getVisionSession(), getVocab()])
 }
 
 function weightedCombine(views: Float32Array[], weights: readonly number[], dim: number): Float32Array {
@@ -378,8 +360,7 @@ export function matchOpenVocab(
 }
 
 /**
- * 对多视角 NCHW 张量执行视觉编码与开放词表匹配：
- * - 默认优先跑开放词表 CLIP 编码器；若模型文件缺失则优雅回退旧版 MobileNetV2
+ * 对多视角 NCHW 张量执行开放词表视觉编码与中文概念/氛围匹配
  */
 export async function classifyViews(
   data: Float32Array,
@@ -396,61 +377,28 @@ export async function classifyViews(
         ? [0.5, 0.25, 0.25]
         : Array(safeCount).fill(1 / safeCount)
 
-  try {
-    const [session, vocab] = await Promise.all([getVisionSession(), getVocab()])
-    const inputName = session.inputNames[0]
-    const outputName = session.outputNames[0]
+  const [session, vocab] = await Promise.all([getVisionSession(), getVocab()])
+  const inputName = session.inputNames[0]
+  const outputName = session.outputNames[0]
 
-    const viewEmbeds: Float32Array[] = []
-    for (let v = 0; v < safeCount; v++) {
-      const slice = data.subarray(v * perView, (v + 1) * perView)
-      const tensor = new ort.Tensor('float32', slice, [1, 3, size, size])
-      const out = await session.run({ [inputName]: tensor })
-      const raw = out[outputName].data as Float32Array
-      viewEmbeds.push(l2Normalize(raw))
-    }
+  const viewEmbeds: Float32Array[] = []
+  for (let v = 0; v < safeCount; v++) {
+    const slice = data.subarray(v * perView, (v + 1) * perView)
+    const tensor = new ort.Tensor('float32', slice, [1, 3, size, size])
+    const out = await session.run({ [inputName]: tensor })
+    const raw = out[outputName].data as Float32Array
+    viewEmbeds.push(l2Normalize(raw))
+  }
 
-    const dim = vocab.bin.dim
-    const subjectEmbed = weightedCombine(viewEmbeds, defaultWeights, dim)
-    // 第 3 视角通常是 1.55x 未虚化环境框，计算氛围时提高环境框权重以捕捉桌面/户外/夜光/热气
-    const contextWeights = safeCount >= 3 ? [0.35, 0.15, 0.5] : defaultWeights
-    const contextEmbed = weightedCombine(viewEmbeds, contextWeights, dim)
+  const dim = vocab.bin.dim
+  const subjectEmbed = weightedCombine(viewEmbeds, defaultWeights, dim)
+  // 第 3 视角通常是 1.55x 未虚化环境框，计算氛围时提高环境框权重以捕捉桌面/户外/夜光/热气
+  const contextWeights = safeCount >= 3 ? [0.35, 0.15, 0.5] : defaultWeights
+  const contextEmbed = weightedCombine(viewEmbeds, contextWeights, dim)
 
-    const matched = matchOpenVocab(subjectEmbed, contextEmbed, vocab)
-    return {
-      ...matched,
-      embed: subjectEmbed,
-    }
-  } catch (err) {
-    // 若开放词表模型加载异常且本地存在旧版 mobilenetv2，平滑降级以免阻塞做贴纸流程
-    if (primedModel) throw err
-    const legacy = await getLegacySession()
-    const inputName = legacy.inputNames[0]
-    const outputName = legacy.outputNames[0]
-    let probs: Float32Array | null = null
-    for (let v = 0; v < safeCount; v++) {
-      const w = defaultWeights[v] ?? 1 / safeCount
-      const slice = data.subarray(v * perView, (v + 1) * perView)
-      const tensor = new ort.Tensor('float32', slice, [1, 3, size, size])
-      const out = await legacy.run({ [inputName]: tensor })
-      const logits = out[outputName].data as Float32Array
-      if (!probs) probs = new Float32Array(logits.length)
-      let mx = -Infinity
-      for (let i = 0; i < logits.length; i++) if (logits[i] > mx) mx = logits[i]
-      let sum = 0
-      for (let i = 0; i < logits.length; i++) sum += Math.exp(logits[i] - mx)
-      for (let i = 0; i < logits.length; i++) {
-        probs[i] += (Math.exp(logits[i] - mx) / (sum || 1)) * w
-      }
-    }
-    return {
-      kind: 'legacy-imagenet',
-      topConcepts: [],
-      probs: probs ?? new Float32Array(0),
-      embed: new Float32Array(0),
-      vibe: null,
-      vibeScores: {},
-      maxSim: 0,
-    }
+  const matched = matchOpenVocab(subjectEmbed, contextEmbed, vocab)
+  return {
+    ...matched,
+    embed: subjectEmbed,
   }
 }

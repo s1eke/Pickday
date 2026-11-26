@@ -1,4 +1,6 @@
 // 主线程侧的 Worker 封装
+import type { VisionClassifyOutput } from './cls-engine'
+
 let worker: Worker | null = null
 let seq = 0
 const pending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>()
@@ -43,7 +45,7 @@ function call<T>(type: string, payload: object = {}, transfer: Transferable[] = 
   })
 }
 
-/** 空闲时提前把模型加载好（顺便让 Service Worker 把模型缓存下来，之后离线可用） */
+/** 空闲时提前把模型加载好（顺便让 Service Worker 把模型与词表缓存下来，之后离线可用） */
 export function warmup(): Promise<void> {
   getWorker()
   return call<void>('warmup').catch(() => undefined)
@@ -54,8 +56,13 @@ export function segment(data: Float32Array, size: number): Promise<{ mask: Float
   return call('segment', { data, size }, [data.buffer], 90_000) // 首次可能要现下载模型，给宽一点
 }
 
-/** data 里连着放 count 个视角；返回全部类别的平均概率 */
-export function classify(data: Float32Array, size: number, count: number): Promise<Float32Array> {
+/** data 里连着放 count 个视角；返回开放词表概念得分、画面氛围与主体特征向量 */
+export function classify(
+  data: Float32Array,
+  size: number,
+  count: number,
+  weights?: number[],
+): Promise<VisionClassifyOutput> {
   getWorker()
-  return call('classify', { data, size, count }, [data.buffer], 30_000)
+  return call('classify', { data, size, count, weights }, [data.buffer], 90_000)
 }

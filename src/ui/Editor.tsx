@@ -1,5 +1,5 @@
 // 手账编辑页：一天一页，贴纸和文字都可以拖动、双指缩放旋转；点一下贴纸看大图和评语
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent as RPointerEvent, ReactNode } from 'react'
 import { cnDate, weekday } from '../lib/dates'
 import { primeImageUrl } from '../lib/images'
@@ -59,6 +59,8 @@ type SheetKind = null | 'paper' | 'mood' | 'library' | 'tip'
 
 interface Props {
   date: string
+  /** 最近的手账页列表（用于跨页评语去重） */
+  pages?: Page[]
   /** 从首页带过来的、待处理的照片 */
   initialPhoto?: Blob | null
   /** 从贴纸库带过来的、要贴上的贴纸 */
@@ -66,7 +68,7 @@ interface Props {
   onBack: () => void
 }
 
-export function Editor({ date, initialPhoto, initialSticker, onBack }: Props) {
+export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Props) {
   const [page, setPage] = useState<Page | null>(null)
   const [sel, setSel] = useState<string | null>(null)
   const [sheet, setSheet] = useState<SheetKind>(null)
@@ -377,6 +379,7 @@ export function Editor({ date, initialPhoto, initialSticker, onBack }: Props) {
       h: r.h,
       label: r.thing?.name,
       category: r.thing?.category,
+      ...(r.embed ? { embed: r.embed } : {}),
       createdAt: Date.now(),
     }
     await addToLibrary(meta)
@@ -423,6 +426,31 @@ export function Editor({ date, initialPhoto, initialSticker, onBack }: Props) {
   const selected = page?.items.find((it) => it.id === sel) ?? null
   const viewedItem = viewing ? page?.items.find((it) => it.id === viewing) : null
   const viewed = viewedItem?.kind === 'sticker' ? viewedItem : null
+
+  const recentComments = useMemo(() => {
+    const out: string[] = []
+    const push = (c?: string) => {
+      const t = c?.trim()
+      if (t && !out.includes(t)) out.push(t)
+    }
+    if (page) {
+      for (let i = page.items.length - 1; i >= 0; i--) {
+        const it = page.items[i]
+        if (it.kind === 'sticker') push(it.comment)
+      }
+    }
+    if (pages) {
+      for (const p of pages) {
+        if (p.date === date) continue
+        for (let i = p.items.length - 1; i >= 0; i--) {
+          const it = p.items[i]
+          if (it.kind === 'sticker') push(it.comment)
+          if (out.length >= 16) return out
+        }
+      }
+    }
+    return out.slice(0, 16)
+  }, [page, pages, date])
 
   // 选中元素的实际排版尺寸（文字的宽高由内容决定，得量一下）
   const [selSize, setSelSize] = useState<{ w: number; h: number } | null>(null)
@@ -757,12 +785,27 @@ export function Editor({ date, initialPhoto, initialSticker, onBack }: Props) {
           item={viewed}
           meta={library.find((s) => s.imgId === viewed.imgId)}
           library={library}
+          pageDate={date}
+          weather={page?.weather}
+          mood={page?.mood}
+          recentComments={recentComments.filter((c) => c !== viewed.comment)}
           onChange={(comment) => patchItem(viewed.id, { comment }, true)}
           onClose={() => setViewing(null)}
         />
       )}
 
-      {photo && <CaptureSheet photo={photo} library={library} onCancel={() => setPhoto(null)} onDone={onCaptureDone} />}
+      {photo && (
+        <CaptureSheet
+          photo={photo}
+          library={library}
+          pageDate={date}
+          weather={page?.weather}
+          mood={page?.mood}
+          recentComments={recentComments}
+          onCancel={() => setPhoto(null)}
+          onDone={onCaptureDone}
+        />
+      )}
     </div>
   )
 }

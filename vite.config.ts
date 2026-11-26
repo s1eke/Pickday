@@ -44,17 +44,17 @@ export default defineConfig((): UserConfig => {
           ],
         },
         workbox: {
-          // 应用外壳预缓存；模型和 wasm 体积大，首次用到时再缓存（之后离线可用）
+          // 应用外壳预缓存；端侧模型、词表和 wasm 体积大，首次用到时再缓存（之后离线可用）
           globPatterns: ['**/*.{js,css,html,png,svg,webmanifest}'],
           globIgnores: ['**/models/**'],
           navigateFallback: 'index.html',
           runtimeCaching: [
             {
-              urlPattern: ({ url }) => /\/models\/|\.wasm$/.test(url.pathname),
+              urlPattern: ({ url }) => /\/models\/|\.(?:wasm|onnx|bin)$/.test(url.pathname),
               handler: 'CacheFirst',
               options: {
-                cacheName: 'ai-assets-v1',
-                expiration: { maxEntries: 8 },
+                cacheName: 'ai-assets-v2',
+                expiration: { maxEntries: 16 },
                 cacheableResponse: { statuses: [200] },
               },
             },

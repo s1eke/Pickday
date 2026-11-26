@@ -1231,6 +1231,58 @@ textarea {
   border-radius: 12px;
   padding: 7px 12px;
 }
+.preview-edit-btn {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 16px;
+  background: rgba(255, 250, 242, 0.92);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  border: 1.5px solid var(--line);
+  box-shadow: 0 2px 8px rgba(80, 50, 20, 0.12);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  transition:
+    transform 0.2s var(--spring),
+    background-color 0.2s,
+    box-shadow 0.2s;
+}
+.preview-edit-btn:active {
+  transform: scale(0.92);
+}
+.preview-edit-btn.rescue {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: 0 3px 10px rgba(229, 143, 107, 0.38);
+}
+.sec-title-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.mem-badge {
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 600;
+  color: #b86441;
+  background: rgba(229, 143, 107, 0.14);
+  border: 1px solid rgba(229, 143, 107, 0.3);
+  border-radius: 10px;
+  padding: 1px 8px;
+  white-space: nowrap;
+  animation: pop-soft 0.35s var(--spring);
+}
 .seg {
   display: flex;
   background: #f1e5d3;

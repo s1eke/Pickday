@@ -1,7 +1,7 @@
 // 抠图管线：照片 → 原生 ML Kit 或双阶段 Letterbox 分割 → 中心先验多区块筛选 → O(N) 彩色引导滤波 & 前景去杂色 → 贴纸
 import { nativeSubjectMask } from '../lib/native-cutout'
 import { isNative } from '../lib/platform'
-import { classify, segment } from './client'
+import { segment } from './client'
 import {
   type CandidateBlob,
   type LetterboxSpec,
@@ -25,9 +25,6 @@ import { SEG_INPUT_SIZE, SEG_NORM_MODE } from './seg-engine'
 
 export type { CandidateBlob }
 
-const CLS = 224
-const MEAN = [0.485, 0.456, 0.406]
-const STD = [0.229, 0.224, 0.225]
 /** 原图长宽比下的工作软蒙版长边尺寸（与 MaskEditor 交互编辑分辨率对齐） */
 const MASK_MAX_SIDE = 448
 
@@ -143,27 +140,6 @@ function toLetterboxSegTensor(
     tensor: rgbaToNchwTensor(imgData.data, size, mode),
     spec,
   }
-}
-
-/** 供旧版 recognize 过渡保留的分类裁剪张量转换（待 @integrator 切换至 src/ai/recognize.ts） */
-function toClsTensor(src: HTMLCanvasElement, box: Box, size: number, flip = false): Float32Array {
-  const c = makeCanvas(size, size)
-  const ctx = c.getContext('2d', { willReadFrequently: true })!
-  ctx.imageSmoothingQuality = 'high'
-  if (flip) {
-    ctx.translate(size, 0)
-    ctx.scale(-1, 1)
-  }
-  ctx.drawImage(src, box.x, box.y, box.w, box.h, 0, 0, size, size)
-  const px = ctx.getImageData(0, 0, size, size).data
-  const n = size * size
-  const out = new Float32Array(n * 3)
-  for (let i = 0; i < n; i++) {
-    out[i] = (px[i * 4] / 255 - MEAN[0]) / STD[0]
-    out[n + i] = (px[i * 4 + 1] / 255 - MEAN[1]) / STD[1]
-    out[2 * n + i] = (px[i * 4 + 2] / 255 - MEAN[2]) / STD[2]
-  }
-  return out
 }
 
 /**
@@ -314,30 +290,6 @@ export async function cutout(photo: HTMLCanvasElement): Promise<DetailedCutoutRe
     return createFallbackCutoutResult(photo, rawMask, maskW, maskH, blobs, finalQuality.coverage)
   }
   return result
-}
-
-/**
- * 识别主体是什么（过渡保留，保证当前 CaptureSheet 独立 tsc 通过；@integrator 将切换至 src/ai/recognize.ts）
- */
-export async function recognize(photo: HTMLCanvasElement, box: Box): Promise<Float32Array> {
-  const W = photo.width
-  const H = photo.height
-  const side = Math.min(Math.max(box.w, box.h) * 1.12, Math.max(W, H))
-  const sq: Box = { x: box.x + box.w / 2 - side / 2, y: box.y + box.h / 2 - side / 2, w: side, h: side }
-  sq.x = Math.min(Math.max(sq.x, 0), Math.max(0, W - side))
-  sq.y = Math.min(Math.max(sq.y, 0), Math.max(0, H - side))
-  sq.w = Math.min(side, W)
-  sq.h = Math.min(side, H)
-  const short = Math.min(W, H)
-  const views = [
-    toClsTensor(photo, sq, CLS, false),
-    toClsTensor(photo, sq, CLS, true),
-    toClsTensor(photo, { x: 0, y: 0, w: W, h: H }, CLS, false),
-    toClsTensor(photo, { x: (W - short) / 2, y: (H - short) / 2, w: short, h: short }, CLS, false),
-  ]
-  const data = new Float32Array(views.length * views[0].length)
-  views.forEach((v, i) => data.set(v, i * v.length))
-  return classify(data, CLS, views.length)
 }
 
 function fit(src: HTMLCanvasElement, maxSide: number): HTMLCanvasElement {

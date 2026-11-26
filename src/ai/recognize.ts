@@ -589,8 +589,7 @@ export async function recognizeSubject(
   const views = prepareRecognitionViews(photo, subject, VISION_INPUT_SIZE)
   const runner =
     options.classifyRunner ??
-    ((data: Float32Array, size: number, count: number) =>
-      classify(data, size, count) as Promise<VisionClassifyOutput | Float32Array>)
+    ((data: Float32Array, size: number, count: number, weights: number[]) => classify(data, size, count, weights))
 
   const rawOut = await runner(views.data, views.size, views.count, views.weights)
   return fuseRecognition(rawOut, { library: options.library })

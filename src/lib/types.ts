@@ -59,6 +59,8 @@ export interface StickerMeta {
   photoId?: string
   label?: string
   category?: string
+  /** 主体视觉特征紧凑向量（Int8 Base64），用于个人贴纸记忆 k-NN 检索 */
+  embed?: string
   createdAt: number
 }
 

@@ -1,12 +1,11 @@
 // 端侧主体分割推理引擎（Worker 侧运行）：
-// - 默认加载升级后的 Apache-2.0 模型 `seg-model.onnx`（TRACER-TE3 384x384 uint8 权重量化，14.2MB）
-// - 支持 WebGPU -> WASM 执行后端自动降级，若主模型不可用可自动回退至 `u2netp.onnx`
+// - 加载升级后的 Apache-2.0 模型 `seg-model.onnx`（TRACER-TE3 384x384 uint8 权重量化，14.2MB）
+// - 支持 WebGPU -> WASM 执行后端自动降级
 // - 直接输出真实校准的 Sigmoid 概率 [0..1] 与真实峰值 `peak`，严禁无条件 min-max 拉伸（避免把无主体的纯背景噪点拉成假阳性）
 import * as ortDefault from 'onnxruntime-web/wasm'
 import type { NormMode } from './mask-refine'
 
 export const SEG_MODEL_FILE = 'seg-model.onnx'
-export const SEG_FALLBACK_MODEL_FILE = 'u2netp.onnx'
 export const SEG_INPUT_SIZE = 384
 export const SEG_NORM_MODE: NormMode = 'imagenet'
 
@@ -80,10 +79,7 @@ export async function initSegEngineFromBuffer(
 
 function getSegSession(): Promise<ActiveSession> {
   if (!sessionPromise) {
-    sessionPromise = createWithFallback(baseUrl + 'models/' + SEG_MODEL_FILE, SEG_INPUT_SIZE).catch(async () => {
-      // 若 seg-model.onnx 尚未同步到位，优雅回退至旧版 320x320 u2netp.onnx
-      return createWithFallback(baseUrl + 'models/' + SEG_FALLBACK_MODEL_FILE, 320)
-    })
+    sessionPromise = createWithFallback(baseUrl + 'models/' + SEG_MODEL_FILE, SEG_INPUT_SIZE)
     sessionPromise.catch(() => {
       sessionPromise = null
     })

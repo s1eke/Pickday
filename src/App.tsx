@@ -100,6 +100,7 @@ export function App() {
         <Editor
           key={editor.date}
           date={editor.date}
+          pages={pages}
           initialPhoto={editor.photo}
           initialSticker={editor.sticker}
           onBack={() => history.back()}
