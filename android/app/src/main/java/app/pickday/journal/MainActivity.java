@@ -23,9 +23,11 @@ import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.json.JSONArray;
+import org.json.JSONObject;
 
 public class MainActivity extends BridgeActivity {
 
+    public static final String EXTRA_PICKDAY_ACTION = "pickday_action";
     private static final String TAG = "PickdayShare";
     private static final String SHARED_DIR_NAME = "shared_imports";
     private static final int MAX_SHARED_IMAGES = 6;
@@ -34,12 +36,16 @@ public class MainActivity extends BridgeActivity {
 
     private final ExecutorService shareExecutor = Executors.newSingleThreadExecutor();
     private final List<String> pendingSharedPaths = new ArrayList<>();
+    private String pendingWidgetAction = null;
     private boolean webViewPageLoaded = false;
     private Intent lastHandledShareIntent = null;
+    private Intent lastHandledWidgetIntent = null;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(SubjectCutoutPlugin.class);
+        registerPlugin(ReminderPlugin.class);
+        registerPlugin(WidgetSyncPlugin.class);
         super.onCreate(savedInstanceState);
 
         Bridge currentBridge = getBridge();
@@ -55,6 +61,7 @@ public class MainActivity extends BridgeActivity {
                         runOnUiThread(() -> {
                             webViewPageLoaded = true;
                             dispatchPendingSharedPaths();
+                            dispatchPendingWidgetAction();
                         });
                     }
                 }
@@ -62,6 +69,7 @@ public class MainActivity extends BridgeActivity {
         }
 
         handleShareIntent(getIntent());
+        handleWidgetActionIntent(getIntent());
     }
 
     @Override
@@ -70,14 +78,20 @@ public class MainActivity extends BridgeActivity {
         if (intent != null) {
             setIntent(intent);
             handleShareIntent(intent);
+            handleWidgetActionIntent(intent);
         }
     }
 
     @Override
     public void onStart() {
         super.onStart();
-        if (webViewPageLoaded && !pendingSharedPaths.isEmpty()) {
-            dispatchPendingSharedPaths();
+        if (webViewPageLoaded) {
+            if (!pendingSharedPaths.isEmpty()) {
+                dispatchPendingSharedPaths();
+            }
+            if (pendingWidgetAction != null) {
+                dispatchPendingWidgetAction();
+            }
         }
     }
 
@@ -273,6 +287,43 @@ public class MainActivity extends BridgeActivity {
             + "window.dispatchEvent(new CustomEvent('pickday:shared-images',{detail:paths}));"
             + "})("
             + jsonArray.toString()
+            + ");";
+
+        currentBridge.eval(js, null);
+    }
+
+    private void handleWidgetActionIntent(Intent intent) {
+        if (intent == null || intent == lastHandledWidgetIntent) {
+            return;
+        }
+        String action = intent.getStringExtra(EXTRA_PICKDAY_ACTION);
+        if (!"capture".equals(action) && !"today".equals(action)) {
+            return;
+        }
+        lastHandledWidgetIntent = intent;
+        intent.removeExtra(EXTRA_PICKDAY_ACTION);
+        pendingWidgetAction = action;
+        runOnUiThread(this::dispatchPendingWidgetAction);
+    }
+
+    private void dispatchPendingWidgetAction() {
+        if (pendingWidgetAction == null || !webViewPageLoaded) {
+            return;
+        }
+        Bridge currentBridge = getBridge();
+        if (currentBridge == null || currentBridge.getWebView() == null) {
+            return;
+        }
+
+        String action = pendingWidgetAction;
+        pendingWidgetAction = null;
+
+        String js =
+            "(function(act){"
+            + "window.__PICKDAY_WIDGET_ACTION__=act;"
+            + "window.dispatchEvent(new CustomEvent('pickday:widget-action',{detail:act}));"
+            + "})("
+            + JSONObject.quote(action)
             + ");";
 
         currentBridge.eval(js, null);
