@@ -624,14 +624,13 @@ export function makeSticker(
   photo: HTMLCanvasElement,
   res: CutoutResult,
   style: StickerStyle,
-  optsOrMaxSide?: number | MakeStickerOptions,
+  opts?: MakeStickerOptions,
 ): HTMLCanvasElement {
-  const opts: MakeStickerOptions =
-    typeof optsOrMaxSide === 'number' ? { maxSide: optsOrMaxSide } : (optsOrMaxSide ?? {})
-  const maxSide = opts.maxSide ?? 800
+  const resolvedOpts: MakeStickerOptions = opts ?? {}
+  const maxSide = resolvedOpts.maxSide ?? 800
 
   if (style === 'polaroid' || (!res.ok && style !== 'stamp')) {
-    return makePolaroid(photo, res, maxSide, opts)
+    return makePolaroid(photo, res, maxSide, resolvedOpts)
   }
   if (style === 'stamp') {
     return makeStamp(photo, res, maxSide)

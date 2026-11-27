@@ -223,7 +223,7 @@ describe('mask-refine geometry, letterbox, bounds, and quality evaluation', () =
 })
 
 describe('mask-refine core refinement, EDT, and local ROI invariants', () => {
-  it('converts RGBA to NCHW tensors under both new mean/std and legacy overloads', () => {
+  it('converts RGBA to NCHW tensors with custom and default mean/std normalization', () => {
     const rgba = new Uint8ClampedArray([255, 128, 0, 255, 0, 255, 128, 255])
     const tIsnet = rgbaToNchwTensor(rgba, 2, 1, [0.5, 0.5, 0.5], [1, 1, 1])
     expect(tIsnet.length).toBe(6)
@@ -231,9 +231,10 @@ describe('mask-refine core refinement, EDT, and local ROI invariants', () => {
     expect(tIsnet[1]).toBeCloseTo(-0.5, 4)
     assertAllFinite(tIsnet)
 
-    const tLegacy = rgbaToNchwTensor(new Uint8ClampedArray(16).fill(255), 2, 'imagenet')
-    expect(tLegacy.length).toBe(12)
-    assertAllFinite(tLegacy)
+    const tDefault = rgbaToNchwTensor(new Uint8ClampedArray(16).fill(255), 2, 2)
+    expect(tDefault.length).toBe(12)
+    expect(tDefault[0]).toBeCloseTo((1 - 0.485) / 0.229, 4)
+    assertAllFinite(tDefault)
   })
 
   it('computes exact 2D Euclidean distance transform matching brute force', () => {
