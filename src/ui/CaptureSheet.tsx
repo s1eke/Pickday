@@ -1,7 +1,14 @@
 // 拍照之后的流程：抠出主体（支持手动修边/抠图）→ 做成贴纸 → 认出是什么、结合语境写评语 → 确认贴到手账
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { generateComment, inferThingFromCustomName, rerollComment } from '../ai/comment'
-import type { CommentContext, VibeKey } from '../ai/comment'
+import {
+  VAGUE_NAMES,
+  generateComment,
+  getCommentPersona,
+  inferThingFromCustomName,
+  rerollComment,
+  setCommentPersona,
+} from '../ai/comment'
+import type { CommentContext, CommentPersona, VibeKey } from '../ai/comment'
 import {
   createFallbackCutoutResult,
   cutout,
@@ -66,10 +73,23 @@ const PHASE_TEXT: Record<Phase, string> = {
 }
 
 const STYLES: { key: StickerStyle; name: string }[] = [
-  { key: 'outline', name: '白边贴纸' },
-  { key: 'clean', name: '无边抠图' },
+  { key: 'outline', name: '白边' },
+  { key: 'cream', name: '奶油边' },
+  { key: 'stamp', name: '邮票' },
+  { key: 'clean', name: '无边' },
   { key: 'polaroid', name: '拍立得' },
 ]
+
+const PERSONA_PILLS: { key: CommentPersona; short: string; title: string }[] = [
+  { key: 'warm', short: '温柔', title: '温柔拾光' },
+  { key: 'witty', short: '吐槽', title: '轻松吐槽' },
+  { key: 'poetic', short: '诗意', title: '简短诗意' },
+  { key: 'foodie', short: '元气', title: '吃货日常' },
+]
+
+function formatPolaroidDate(dateStr: string): string {
+  return dateStr.replace(/-/g, '.')
+}
 
 export function CaptureSheet({
   photo,
@@ -95,6 +115,8 @@ export function CaptureSheet({
   const [embed, setEmbed] = useState<string | undefined>(undefined)
   const [fromMemory, setFromMemory] = useState(false)
   const [comment, setComment] = useState('')
+  const [persona, setPersona] = useState<CommentPersona>(() => getCommentPersona())
+  const [showPolaroidMark, setShowPolaroidMark] = useState(true)
   /** 评语被手动改过之后，换识别结果或切换目标日期时就不再自动覆盖 */
   const [touched, setTouched] = useState(false)
   const [naming, setNaming] = useState(false)
@@ -144,6 +166,7 @@ export function CaptureSheet({
     nextThing: Thing | null,
     nextVibe: VibeKey | null = vibe,
     nextTargetDate: string | undefined = targetDate,
+    nextPersona: CommentPersona = persona,
   ): CommentContext => {
     const effectiveDate = nextTargetDate ?? pageDate
     const useExifTarget = Boolean(exifDateKey && effectiveDate === exifDateKey && timeRef.current.exifDate)
@@ -157,6 +180,7 @@ export function CaptureSheet({
       vibe: nextVibe,
       library,
       recentComments,
+      persona: nextPersona,
     }
   }
 
@@ -237,6 +261,7 @@ export function CaptureSheet({
             vibe: resolvedVibe,
             library,
             recentComments,
+            persona: getCommentPersona(),
           }),
         )
         setVersion((v) => v + 1)
@@ -256,14 +281,33 @@ export function CaptureSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [photo])
 
+  const polaroidCaption = useMemo(() => {
+    const typed = custom.trim()
+    if (typed) return typed
+    const name = thing?.name.trim() ?? ''
+    if (!name || VAGUE_NAMES.has(name)) return undefined
+    return name
+  }, [custom, thing])
+
+  const isPolaroidView = style === 'polaroid' || Boolean(work.current && !work.current.res.ok)
+  const polaroidDateText = formatPolaroidDate(activeTargetDate)
+
   // 当前样式的贴纸预览
   const sticker = useMemo(() => {
     const w = work.current
     if (!w) return null
-    const canvas = makeSticker(w.photo, w.res, style)
+    const usePolaroidOpts = style === 'polaroid' || !w.res.ok
+    const canvas = makeSticker(
+      w.photo,
+      w.res,
+      style,
+      usePolaroidOpts && showPolaroidMark
+        ? { polaroidDate: polaroidDateText, polaroidCaption }
+        : undefined,
+    )
     return { canvas, url: canvas.toDataURL('image/png') }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [style, version])
+  }, [style, version, showPolaroidMark, polaroidDateText, polaroidCaption])
 
   /** 纠正识别结果：评语没被手动改过的话，跟着重写一句 */
   const choose = (next: Thing | null, isMemory = false) => {
@@ -321,6 +365,15 @@ export function CaptureSheet({
     const w = work.current
     if (!w) return currentMask
     return runBoxRecut(w.photo, currentMask, w.res.maskW, w.res.maskH, roiBox)
+  }
+
+  const switchPersona = (nextPersona: CommentPersona) => {
+    setPersona(nextPersona)
+    setCommentPersona(nextPersona)
+    setComment(rerollComment(comment, buildCommentCtx(thing, vibe, targetDate, nextPersona)))
+    setTouched(false)
+    spin(diceRef.current)
+    flash(commentRef.current)
   }
 
   const switchTargetDate = (nextDate: string) => {
@@ -446,12 +499,35 @@ export function CaptureSheet({
             {note && <div className="capture-note">{note}</div>}
 
             {work.current!.res.ok && (
-              <div className="seg">
+              <div className="seg capture-style-seg" role="tablist" aria-label="贴纸样式">
                 {STYLES.map((s) => (
-                  <button key={s.key} className={style === s.key ? 'on' : ''} onClick={() => setStyle(s.key)}>
+                  <button
+                    key={s.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={style === s.key}
+                    className={style === s.key ? 'on' : ''}
+                    onClick={() => setStyle(s.key)}
+                  >
                     {s.name}
                   </button>
                 ))}
+              </div>
+            )}
+
+            {isPolaroidView && (
+              <div className="capture-polaroid-bar">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={showPolaroidMark}
+                  className={'capture-mark-pill' + (showPolaroidMark ? ' on' : '')}
+                  onClick={() => setShowPolaroidMark((v) => !v)}
+                >
+                  <i className="capture-mark-dot" aria-hidden="true" />
+                  <span>显示日期印记</span>
+                  {showPolaroidMark && <em className="capture-mark-val">{polaroidDateText}</em>}
+                </button>
               </div>
             )}
 
@@ -537,9 +613,27 @@ export function CaptureSheet({
             </div>
             {!candidates.length && !thing && !naming && <div className="hint">这次没认出来，可以自己写一个名字</div>}
 
-            <div className="section-title">
-              评语
+            <div className="section-title capture-comment-head">
+              <span className="capture-comment-left">
+                <span>评语</span>
+                <span className="capture-persona-bar" role="radiogroup" aria-label="评语风格">
+                  {PERSONA_PILLS.map((p) => (
+                    <button
+                      key={p.key}
+                      type="button"
+                      role="radio"
+                      aria-checked={persona === p.key}
+                      title={p.title}
+                      className={'capture-persona-pill' + (persona === p.key ? ' on' : '')}
+                      onClick={() => switchPersona(p.key)}
+                    >
+                      {p.short}
+                    </button>
+                  ))}
+                </span>
+              </span>
               <button
+                type="button"
                 className="link"
                 onClick={() => {
                   setComment(rerollComment(comment, buildCommentCtx(thing)))

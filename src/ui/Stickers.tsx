@@ -26,8 +26,11 @@ export type DecoMeta = StickerMeta & {
   defaultSize?: number
 }
 
+export const isBuiltinMeta = (s: StickerMeta): boolean =>
+  Boolean((s as DecoMeta).builtin || s.imgId.startsWith('builtin:'))
+
 export const isDecoMeta = (s: StickerMeta): boolean =>
-  Boolean((s as DecoMeta).decorative || s.imgId.startsWith('builtin:'))
+  Boolean((s as DecoMeta).decorative || isBuiltinMeta(s))
 
 export const DECO_GROUP_ORDER: DecoGroup[] = ['tape', 'clip', 'stamp', 'accent']
 
@@ -40,6 +43,8 @@ export const DECO_GROUP_LABELS: Record<DecoGroup, string> = {
 
 const ALL_CATEGORIES = Object.keys(CATEGORY_NAME) as Category[]
 
+export type StickerMetaPatch = { label?: string; category?: string; decorative?: boolean }
+
 interface Props {
   library: StickerMeta[]
   pages?: Page[]
@@ -47,7 +52,7 @@ interface Props {
   onUse: (s: StickerMeta) => void
   onCapture: () => void
   onOpenPage?: (date: string) => void
-  onUpdateSticker?: (imgId: string, patch: { label?: string; category?: string }) => Promise<void>
+  onUpdateSticker?: (imgId: string, patch: StickerMetaPatch) => Promise<void>
 }
 
 function BuiltinSpark({ size = 13 }: { size?: number }) {
@@ -154,7 +159,40 @@ export function DecoGroupIcon({ group, size = 14 }: { group: DecoGroup; size?: n
   }
 }
 
-type SourceFilter = 'all' | 'mine' | 'builtin'
+type SourceFilter = 'all' | 'mine' | 'builtin' | 'memories'
+
+interface MemorySubjectGroup {
+  key: string
+  label: string
+  category: Category
+  stickers: StickerMeta[]
+  representative: StickerMeta
+  dates: string[]
+  months: string[]
+  totalCount: number
+  latestTs: number
+}
+
+function formatMonthChips(dates: string[], stickers: StickerMeta[]): string[] {
+  const ymSet = new Set<string>()
+  for (const d of dates) {
+    const m = /^(\d{4})-(\d{2})/.exec(d)
+    if (m) ymSet.add(`${m[1]}-${m[2]}`)
+  }
+  if (ymSet.size === 0) {
+    for (const s of stickers) {
+      const dt = new Date(s.createdAt)
+      ymSet.add(`${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`)
+    }
+  }
+  const sorted = [...ymSet].sort((a, b) => (a < b ? 1 : a > b ? -1 : 0))
+  const years = new Set(sorted.map((ym) => ym.slice(0, 4)))
+  const multiYear = years.size > 1
+  return sorted.map((ym) => {
+    const [y, mo] = ym.split('-')
+    return multiYear ? `${y.slice(2)}年${Number(mo)}月` : `${Number(mo)}月`
+  })
+}
 
 function resolveStickerThing(s: StickerMeta, library: StickerMeta[]): Thing | null {
   if (s.label) {
@@ -181,15 +219,18 @@ export function Stickers({ library, pages, onChange, onUse, onCapture, onOpenPag
   const [filter, setFilter] = useState<string>('all')
   const [query, setQuery] = useState<string>('')
 
-  const userCount = library.filter((s) => !isDecoMeta(s)).length
-  const builtinCount = library.filter(isDecoMeta).length
+  const userCount = library.filter((s) => !isBuiltinMeta(s)).length
+  const decoCount = library.filter(isDecoMeta).length
 
   const activeSource: SourceFilter =
-    (source === 'mine' && userCount === 0) || (source === 'builtin' && builtinCount === 0) ? 'all' : source
+    ((source === 'mine' || source === 'memories') && userCount === 0) ||
+    (source === 'builtin' && decoCount === 0)
+      ? 'all'
+      : source
 
   const bySource =
     activeSource === 'mine'
-      ? library.filter((s) => !isDecoMeta(s))
+      ? library.filter((s) => !isBuiltinMeta(s))
       : activeSource === 'builtin'
         ? library.filter(isDecoMeta)
         : library
@@ -197,20 +238,24 @@ export function Stickers({ library, pages, onChange, onUse, onCapture, onOpenPag
   const userCats = [
     ...new Set(
       bySource
-        .filter((s) => !isDecoMeta(s))
+        .filter((s) => (activeSource === 'mine' ? !isBuiltinMeta(s) : !isDecoMeta(s)))
         .map((s) => s.category)
         .filter(Boolean),
     ),
   ] as Category[]
 
   const decoGroups = DECO_GROUP_ORDER.filter((g) =>
-    bySource.some((s) => isDecoMeta(s) && (s as DecoMeta).decoGroup === g),
+    bySource.some((s) => isBuiltinMeta(s) && (s as DecoMeta).decoGroup === g),
   )
 
-  const showFilterRow = decoGroups.length > 0 || userCats.length > 1
+  const hasCustomDeco = bySource.some((s) => !isBuiltinMeta(s) && isDecoMeta(s))
+
+  const showFilterRow =
+    activeSource !== 'memories' && (decoGroups.length > 0 || hasCustomDeco || userCats.length > 1)
 
   const activeFilter =
     filter === 'all' ||
+    (filter === 'deco:custom' && hasCustomDeco) ||
     (filter.startsWith('deco:') && decoGroups.includes(filter.slice(5) as DecoGroup)) ||
     (filter.startsWith('cat:') && userCats.includes(filter.slice(4) as Category))
       ? filter
@@ -219,9 +264,15 @@ export function Stickers({ library, pages, onChange, onUse, onCapture, onOpenPag
   const byFilter =
     activeFilter === 'all'
       ? bySource
-      : activeFilter.startsWith('deco:')
-        ? bySource.filter((s) => isDecoMeta(s) && (s as DecoMeta).decoGroup === activeFilter.slice(5))
-        : bySource.filter((s) => !isDecoMeta(s) && s.category === activeFilter.slice(4))
+      : activeFilter === 'deco:custom'
+        ? bySource.filter((s) => !isBuiltinMeta(s) && isDecoMeta(s))
+        : activeFilter.startsWith('deco:')
+          ? bySource.filter((s) => isBuiltinMeta(s) && (s as DecoMeta).decoGroup === activeFilter.slice(5))
+          : bySource.filter(
+              (s) =>
+                (activeSource === 'mine' ? !isBuiltinMeta(s) : !isDecoMeta(s)) &&
+                s.category === activeFilter.slice(4),
+            )
 
   const normalizedQuery = query.trim().toLowerCase()
   const shown = normalizedQuery
@@ -231,14 +282,107 @@ export function Stickers({ library, pages, onChange, onUse, onCapture, onOpenPag
         const catName = s.category ? (CATEGORY_NAME[s.category as Category] ?? '').toLowerCase() : ''
         const decoGroupLabel = meta.decoGroup ? DECO_GROUP_LABELS[meta.decoGroup].toLowerCase() : ''
         const decoHint = (meta.decoHint ?? '').toLowerCase()
+        const customDecoWord = !isBuiltinMeta(s) && isDecoMeta(s) ? '自制装饰 装饰贴纸' : ''
         return (
           label.includes(normalizedQuery) ||
           catName.includes(normalizedQuery) ||
           decoGroupLabel.includes(normalizedQuery) ||
-          decoHint.includes(normalizedQuery)
+          decoHint.includes(normalizedQuery) ||
+          customDecoWord.includes(normalizedQuery)
         )
       })
     : byFilter
+
+  // 常客图鉴聚合：按归一化主题名汇总自拍贴纸、出镜次数、活跃月份和可点击跳转日期
+  const memoryGroups = useMemo<MemorySubjectGroup[]>(() => {
+    const userStickers = library.filter((s) => !isBuiltinMeta(s))
+    if (userStickers.length === 0) return []
+
+    // 预建 imgId -> 出镜日期列表索引
+    const datesByImg = new Map<string, Set<string>>()
+    for (const p of pages ?? []) {
+      if (!p?.date) continue
+      for (const it of p.items) {
+        if (it.kind !== 'sticker') continue
+        let set = datesByImg.get(it.imgId)
+        if (!set) {
+          set = new Set<string>()
+          datesByImg.set(it.imgId, set)
+        }
+        set.add(p.date)
+      }
+    }
+
+    const byKey = new Map<string, StickerMeta[]>()
+    for (const s of userStickers) {
+      const cleanLabel = s.label?.trim()
+      if (!cleanLabel) continue
+      const key = cleanLabel.toLowerCase()
+      const arr = byKey.get(key)
+      if (arr) arr.push(s)
+      else byKey.set(key, [s])
+    }
+
+    const groups: MemorySubjectGroup[] = []
+    for (const [key, list] of byKey) {
+      list.sort((a, b) => b.createdAt - a.createdAt)
+      const rep = list[0]
+      const dateSet = new Set<string>()
+      const catScore = new Map<Category, number>()
+      for (const s of list) {
+        const ds = datesByImg.get(s.imgId)
+        if (ds) for (const d of ds) dateSet.add(d)
+        const c = (s.category && s.category in CATEGORY_NAME ? s.category : 'generic') as Category
+        catScore.set(c, (catScore.get(c) ?? 0) + 1)
+      }
+      const dates = [...dateSet].sort((a, b) => (a < b ? 1 : a > b ? -1 : 0))
+      const topCat =
+        [...catScore.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ??
+        ((rep.category as Category | undefined) ?? 'generic')
+      const totalCount = Math.max(list.length, dates.length)
+      groups.push({
+        key,
+        label: rep.label!.trim(),
+        category: topCat,
+        stickers: list,
+        representative: rep,
+        dates,
+        months: formatMonthChips(dates, list),
+        totalCount,
+        latestTs: rep.createdAt,
+      })
+    }
+
+    groups.sort((a, b) => {
+      if (b.totalCount !== a.totalCount) return b.totalCount - a.totalCount
+      const aDate = a.dates[0] ?? ''
+      const bDate = b.dates[0] ?? ''
+      if (aDate !== bDate) return aDate < bDate ? 1 : -1
+      return b.latestTs - a.latestTs
+    })
+    return groups
+  }, [library, pages])
+
+  const frequentCount = useMemo(() => memoryGroups.filter((g) => g.totalCount >= 2).length, [memoryGroups])
+
+  const filteredMemoryGroups = useMemo(() => {
+    if (!normalizedQuery) return memoryGroups
+    return memoryGroups.filter((g) => {
+      const catName = (CATEGORY_NAME[g.category] ?? '').toLowerCase()
+      return (
+        g.label.toLowerCase().includes(normalizedQuery) ||
+        catName.includes(normalizedQuery) ||
+        g.months.some((m) => m.toLowerCase().includes(normalizedQuery))
+      )
+    })
+  }, [memoryGroups, normalizedQuery])
+
+  const frequentMemoryList = useMemo(
+    () => filteredMemoryGroups.filter((g) => g.totalCount >= 2),
+    [filteredMemoryGroups],
+  )
+  const memoryDisplayList = frequentMemoryList.length > 0 ? frequentMemoryList : filteredMemoryGroups.slice(0, 8)
+  const showingMemoryPreview = frequentMemoryList.length === 0 && memoryDisplayList.length > 0
 
   const pickSource = (next: SourceFilter) => {
     setSource(next)
@@ -255,7 +399,7 @@ export function Stickers({ library, pages, onChange, onUse, onCapture, onOpenPag
   }
 
   const remove = async (s: StickerMeta) => {
-    if (isDecoMeta(s)) return
+    if (isBuiltinMeta(s)) return
     await removeFromLibrary(s.imgId)
     setCur(null)
     onChange()
@@ -263,12 +407,12 @@ export function Stickers({ library, pages, onChange, onUse, onCapture, onOpenPag
   }
 
   const subtitle =
-    userCount > 0 && builtinCount > 0
-      ? `拍下 ${userCount} 张日常主角 · ${builtinCount} 款手账装饰贴纸`
+    userCount > 0 && decoCount > 0
+      ? `拍下 ${userCount} 张贴纸 · ${decoCount} 款手账装饰贴纸`
       : userCount > 0
         ? `拍下 ${userCount} 张日常主角，随时贴进今天`
-        : builtinCount > 0
-          ? `内置 ${builtinCount} 款手账装饰贴纸 · 拍下日常小物做主角`
+        : decoCount > 0
+          ? `内置 ${decoCount} 款手账装饰贴纸 · 拍下日常小物做主角`
           : '拍过的东西都收在这里，变成专属贴纸'
 
   return (
@@ -354,12 +498,20 @@ export function Stickers({ library, pages, onChange, onUse, onCapture, onOpenPag
                 我拍的 <i>{userCount}</i>
               </button>
             )}
-            {builtinCount > 0 && (
+            {decoCount > 0 && (
               <button
                 className={'stk-src-pill' + (activeSource === 'builtin' ? ' on' : '')}
                 onClick={() => pickSource('builtin')}
               >
-                装饰贴纸 <i>{builtinCount}</i>
+                装饰贴纸 <i>{decoCount}</i>
+              </button>
+            )}
+            {userCount > 0 && (
+              <button
+                className={'stk-src-pill mem' + (activeSource === 'memories' ? ' on' : '')}
+                onClick={() => pickSource('memories')}
+              >
+                常客图鉴 <i>{frequentCount > 0 ? frequentCount : memoryGroups.length}</i>
               </button>
             )}
           </div>
@@ -379,7 +531,19 @@ export function Stickers({ library, pages, onChange, onUse, onCapture, onOpenPag
                   {CATEGORY_NAME[c] ?? c}
                 </button>
               ))}
-              {userCats.length > 0 && decoGroups.length > 0 && <i className="stk-chip-sep" aria-hidden="true" />}
+              {userCats.length > 0 && (decoGroups.length > 0 || hasCustomDeco) && (
+                <i className="stk-chip-sep" aria-hidden="true" />
+              )}
+              {hasCustomDeco && (
+                <button
+                  key="deco:custom"
+                  className={activeFilter === 'deco:custom' ? 'on' : ''}
+                  onClick={() => setFilter('deco:custom')}
+                >
+                  <BuiltinSpark size={12} />
+                  自制装饰
+                </button>
+              )}
               {decoGroups.map((g) => (
                 <button
                   key={'deco:' + g}
@@ -393,7 +557,104 @@ export function Stickers({ library, pages, onChange, onUse, onCapture, onOpenPag
             </div>
           )}
 
-          {shown.length === 0 ? (
+          {activeSource === 'memories' ? (
+            memoryDisplayList.length === 0 ? (
+              <div className="stk-empty-search" role="status">
+                <div className="stk-empty-ic" aria-hidden="true">
+                  <Icon name={normalizedQuery ? 'search' : 'sparkles'} size={26} />
+                </div>
+                <b>{normalizedQuery ? `图鉴里没找到「${query.trim()}」` : '常客图鉴还没点亮'}</b>
+                <span>
+                  {normalizedQuery
+                    ? '换个关键词试试，或清空搜索看看全部主题'
+                    : '给拍下的日常贴纸起个名字，同一样常客拍到 2 次就会自动归档到这里'}
+                </span>
+                {normalizedQuery && (
+                  <div className="stk-empty-actions">
+                    <button type="button" className="stk-empty-btn" onClick={() => setQuery('')}>
+                      清空搜索
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="stk-mem-gallery">
+                <div className={'stk-mem-banner' + (showingMemoryPreview ? ' hint' : '')}>
+                  <span className="stk-mem-banner-ic" aria-hidden="true">
+                    <Icon name="sparkles" size={16} />
+                  </span>
+                  <p>
+                    {showingMemoryPreview
+                      ? '同一主题拍到或贴满 2 次将解锁「常客」勋章，先看看你最近的日常主角'
+                      : `已点亮 ${frequentMemoryList.length} 位日常常客，点日期可直达对应手账页`}
+                  </p>
+                </div>
+
+                {memoryDisplayList.map((g, idx) => (
+                  <article
+                    key={g.key}
+                    className="stk-mem-card"
+                    style={cssVars({ '--i': Math.min(idx, 12) })}
+                  >
+                    <button
+                      type="button"
+                      className="stk-mem-thumb"
+                      onClick={() => setCur(g.representative)}
+                      title={`查看「${g.label}」贴纸详情`}
+                      aria-label={`查看 ${g.label} 贴纸详情`}
+                    >
+                      <StickerImg imgId={g.representative.imgId} />
+                    </button>
+                    <div className="stk-mem-body">
+                      <div className="stk-mem-head">
+                        <span className="stk-mem-name">
+                          <ThingIcon thing={{ name: g.label, category: g.category }} size={15} />
+                          <b>{g.label}</b>
+                        </span>
+                        <span className={'stk-mem-count' + (g.totalCount >= 2 ? ' hot' : '')}>
+                          出现 {g.totalCount} 次
+                        </span>
+                      </div>
+
+                      <div className="stk-mem-months" aria-label="活跃月份">
+                        <span className="stk-mem-cat">{CATEGORY_NAME[g.category] ?? '日常'}</span>
+                        {g.months.slice(0, 4).map((mo) => (
+                          <span key={mo} className="stk-mem-month-chip">
+                            {mo}
+                          </span>
+                        ))}
+                        {g.months.length > 4 && (
+                          <span className="stk-mem-month-chip more">+{g.months.length - 4}</span>
+                        )}
+                      </div>
+
+                      {g.dates.length > 0 ? (
+                        <div className="stk-mem-dates">
+                          {g.dates.slice(0, 5).map((date) => (
+                            <button
+                              key={date}
+                              type="button"
+                              className="stk-footprint-pill"
+                              onClick={() => onOpenPage?.(date)}
+                              title={`打开 ${cnDate(date)} 手账`}
+                            >
+                              <span>{cnDate(date)}</span>
+                              <Icon name="chevron-right" size={11} />
+                            </button>
+                          ))}
+                          {g.dates.length > 5 && (
+                            <span className="stk-footprint-more">+{g.dates.length - 5}</span>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="stk-mem-nodate">仅收在贴纸库，点左侧缩略图可贴进今天</div>
+                      )}
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )
+          ) : shown.length === 0 ? (
             <div className="stk-empty-search" role="status">
               <div className="stk-empty-ic" aria-hidden="true">
                 <Icon name="search" size={26} />
@@ -466,11 +727,15 @@ export function Stickers({ library, pages, onChange, onUse, onCapture, onOpenPag
           onOpenPage={onOpenPage}
           onUpdateSticker={async (imgId, patch) => {
             await onUpdateSticker?.(imgId, patch)
-            setCur((prev) =>
-              prev && prev.imgId === imgId
-                ? { ...prev, label: patch.label, category: patch.category }
-                : prev,
-            )
+            setCur((prev) => {
+              if (!prev || prev.imgId !== imgId) return prev
+              return {
+                ...prev,
+                ...('label' in patch ? { label: patch.label } : {}),
+                ...('category' in patch ? { category: patch.category } : {}),
+                ...('decorative' in patch ? { decorative: patch.decorative } : {}),
+              }
+            })
           }}
         />
       )}
@@ -488,11 +753,11 @@ interface ModalProps {
   onRemove: (s: StickerMeta) => void
   onChange: () => void
   onOpenPage?: (date: string) => void
-  onUpdateSticker?: (imgId: string, patch: { label?: string; category?: string }) => Promise<void>
+  onUpdateSticker?: (imgId: string, patch: StickerMetaPatch) => Promise<void>
 }
 
 function StickerPreviewModal(props: ModalProps) {
-  if (isDecoMeta(props.sticker)) {
+  if (isBuiltinMeta(props.sticker)) {
     return <DecoStickerPreviewModal {...props} />
   }
   return <UserStickerPreviewModal {...props} />
@@ -594,14 +859,17 @@ function UserStickerPreviewModal({
 
   const [curLabel, setCurLabel] = useState<string>(sticker.label ?? '')
   const [curCategory, setCurCategory] = useState<string | undefined>(sticker.category)
+  const [curDecorative, setCurDecorative] = useState<boolean>(Boolean((sticker as DecoMeta).decorative))
+  const [togglingDeco, setTogglingDeco] = useState(false)
 
   const effectiveSticker = useMemo<StickerMeta>(
     () => ({
       ...sticker,
       label: curLabel || undefined,
       category: curCategory,
+      decorative: curDecorative,
     }),
-    [sticker, curLabel, curCategory],
+    [sticker, curLabel, curCategory, curDecorative],
   )
 
   const thing = useMemo(() => resolveStickerThing(effectiveSticker, library), [effectiveSticker, library])
@@ -725,7 +993,26 @@ function UserStickerPreviewModal({
     flash(noteCardRef.current)
   }
 
+  const handleToggleDecorative = async () => {
+    if (togglingDeco) return
+    const next = !curDecorative
+    setTogglingDeco(true)
+    try {
+      await onUpdateSticker?.(sticker.imgId, { decorative: next })
+      setCurDecorative(next)
+      setDraft(null)
+      onChange()
+      toast(next ? '已设为装饰贴纸，画布点击不弹评语' : '已恢复为日常主角贴纸')
+    } finally {
+      setTogglingDeco(false)
+    }
+  }
+
   const handleUse = () => {
+    if (curDecorative) {
+      onUse(effectiveSticker)
+      return
+    }
     const chosen = (draft !== null ? draft : previewTip).trim() || previewTip
     onUse({ ...effectiveSticker, defaultComment: chosen } as StickerMeta)
   }
@@ -835,83 +1122,122 @@ function UserStickerPreviewModal({
                 <Icon name="edit" size={12} className="stk-meta-edit-ic" />
               </button>
               <span className="stk-meta-pill date">{formatCaptureDate(sticker.createdAt)}</span>
+              {curDecorative && (
+                <span className="stk-meta-pill builtin">
+                  <BuiltinSpark size={12} />
+                  装饰贴纸
+                </span>
+              )}
             </div>
           )}
         </div>
 
-        {/* 2. 中部放大的手账寄语便签卡 */}
-        <div className="stk-note-wrap">
-          <div className="stk-washi-tape" aria-hidden="true" />
-          <div className="stk-note-card" ref={noteCardRef}>
-            <div className="stk-note-head">
-              <span className="stk-note-kicker">
+        {/* 2. 中部手账寄语便签卡（设为装饰贴纸时精简为拼贴模式说明） */}
+        {curDecorative ? (
+          <div className="stk-deco-tip stk-custom-deco-tip">
+            <div className="stk-deco-tip-head">
+              <span className="stk-deco-tip-kicker">
                 <i />
-                TIPS · 手账便签
+                自制装饰模式
               </span>
-              <span className="stk-note-stamp">{catLabel} · 拾光</span>
+              <span className="stk-deco-tip-badge">拼贴专用</span>
             </div>
+            <p className="stk-deco-tip-text">
+              贴上手账画布后单击可直接移动、旋转与缩放，不会弹出评语卡片，随时可在下方切换回日常贴纸。
+            </p>
+          </div>
+        ) : (
+          <div className="stk-note-wrap">
+            <div className="stk-washi-tape" aria-hidden="true" />
+            <div className="stk-note-card" ref={noteCardRef}>
+              <div className="stk-note-head">
+                <span className="stk-note-kicker">
+                  <i />
+                  TIPS · 手账便签
+                </span>
+                <span className="stk-note-stamp">{catLabel} · 拾光</span>
+              </div>
 
-            <div className="stk-note-body">
-              <span className="stk-quote-mark open" aria-hidden="true">
-                “
-              </span>
-              {draft !== null ? (
-                <textarea
-                  autoFocus
-                  className="stk-note-textarea"
-                  style={{ fontFamily: TIP_FONT }}
-                  rows={3}
-                  maxLength={90}
-                  placeholder="写一句贴进手账的话…"
-                  value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
-                />
-              ) : (
-                <p
-                  className={'stk-note-quote' + (previewTip.length > 46 ? ' long' : '')}
-                  style={{ fontFamily: TIP_FONT }}
-                  onClick={() => setDraft(previewTip)}
-                  title="点一下修改寄语"
-                >
-                  <TypeText text={previewTip} />
-                </p>
-              )}
-              <span className="stk-quote-mark close" aria-hidden="true">
-                ”
-              </span>
-            </div>
-
-            <div className="stk-note-foot">
-              <span className="stk-note-hint">
-                {draft !== null ? `${draft.length}/90 字` : '点文字可改写寄语'}
-              </span>
-              <div className="stk-note-tools">
+              <div className="stk-note-body">
+                <span className="stk-quote-mark open" aria-hidden="true">
+                  “
+                </span>
                 {draft !== null ? (
-                  <>
-                    <button className="stk-chip-btn ghost" onClick={() => setDraft(null)}>
-                      取消
-                    </button>
-                    <button className="stk-chip-btn accent" onClick={commitDraft}>
-                      <Icon name="check" size={14} />
-                      写好了
-                    </button>
-                  </>
+                  <textarea
+                    autoFocus
+                    className="stk-note-textarea"
+                    style={{ fontFamily: TIP_FONT }}
+                    rows={3}
+                    maxLength={90}
+                    placeholder="写一句贴进手账的话…"
+                    value={draft}
+                    onChange={(e) => setDraft(e.target.value)}
+                  />
                 ) : (
-                  <button className="stk-chip-btn" onClick={() => setDraft(previewTip)}>
-                    <Icon name="edit" size={14} />
-                    改一改
-                  </button>
+                  <p
+                    className={'stk-note-quote' + (previewTip.length > 46 ? ' long' : '')}
+                    style={{ fontFamily: TIP_FONT }}
+                    onClick={() => setDraft(previewTip)}
+                    title="点一下修改寄语"
+                  >
+                    <TypeText text={previewTip} />
+                  </p>
                 )}
-                <button className="stk-chip-btn reroll" onPointerDown={(e) => e.preventDefault()} onClick={reroll}>
-                  <span className="dice" ref={diceRef}>
-                    <Icon name="dice" size={15} />
-                  </span>
-                  换一句
-                </button>
+                <span className="stk-quote-mark close" aria-hidden="true">
+                  ”
+                </span>
+              </div>
+
+              <div className="stk-note-foot">
+                <span className="stk-note-hint">
+                  {draft !== null ? `${draft.length}/90 字` : '点文字可改写寄语'}
+                </span>
+                <div className="stk-note-tools">
+                  {draft !== null ? (
+                    <>
+                      <button className="stk-chip-btn ghost" onClick={() => setDraft(null)}>
+                        取消
+                      </button>
+                      <button className="stk-chip-btn accent" onClick={commitDraft}>
+                        <Icon name="check" size={14} />
+                        写好了
+                      </button>
+                    </>
+                  ) : (
+                    <button className="stk-chip-btn" onClick={() => setDraft(previewTip)}>
+                      <Icon name="edit" size={14} />
+                      改一改
+                    </button>
+                  )}
+                  <button className="stk-chip-btn reroll" onPointerDown={(e) => e.preventDefault()} onClick={reroll}>
+                    <span className="dice" ref={diceRef}>
+                      <Icon name="dice" size={15} />
+                    </span>
+                    换一句
+                  </button>
+                </div>
               </div>
             </div>
           </div>
-        </div>
+        )}
+
+        {/* 2.2 设为装饰贴纸切换行 */}
+        <button
+          type="button"
+          role="switch"
+          aria-checked={curDecorative}
+          disabled={togglingDeco}
+          className={'stk-deco-toggle-row' + (curDecorative ? ' on' : '')}
+          onClick={handleToggleDecorative}
+        >
+          <span className="stk-deco-toggle-text">
+            <b>设为装饰贴纸</b>
+            <span>点击画布不弹评语，专用于拼贴</span>
+          </span>
+          <span className={'stk-switch' + (curDecorative ? ' on' : '')} aria-hidden="true">
+            <i />
+          </span>
+        </button>
 
         {/* 2.5 常客足迹：按日期列出出镜过的手账页 */}
         {footprintDates.length > 0 && (
