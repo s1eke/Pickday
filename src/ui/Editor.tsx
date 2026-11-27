@@ -539,10 +539,11 @@ export function Editor({
     const nextLib = [meta, ...library]
     setLibrary(nextLib)
 
+    const targetSize = r.style === 'polaroid' || r.style === 'stamp' ? 150 : 170
     const { targetDate } = r
     if (targetDate && targetDate !== date) {
       const targetPage = await loadPage(targetDate)
-      const st = stickerFromMeta(meta, targetPage.items, r.style === 'polaroid' ? 150 : 170, {
+      const st = stickerFromMeta(meta, targetPage.items, targetSize, {
         page: targetPage,
         lib: nextLib,
         pageDate: targetDate,
@@ -569,7 +570,7 @@ export function Editor({
       return
     }
 
-    const st = stickerFromMeta(meta, pageRef.current?.items ?? [], r.style === 'polaroid' ? 150 : 170, {
+    const st = stickerFromMeta(meta, pageRef.current?.items ?? [], targetSize, {
       lib: nextLib,
     })
     if (r.comment) st.comment = r.comment

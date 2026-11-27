@@ -3,6 +3,11 @@ import { useEffect, useRef } from 'react'
 
 const stack: { fn: () => void }[] = []
 
+/** 当前返回键栈深度 */
+export function backStackSize(): number {
+  return stack.length
+}
+
 /** 有弹层就关掉最上面的一个并返回 true；没有则返回 false，由调用方决定怎么后退 */
 export function handleBack(): boolean {
   const top = stack[stack.length - 1]
