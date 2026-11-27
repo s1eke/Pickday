@@ -1,5 +1,6 @@
 export type PaperKind = 'grid' | 'dot' | 'line' | 'plain' | 'kraft' | 'pink'
 export type TipStyle = 'tape' | 'bubble' | 'tag' | 'hand' | 'stamp'
+export type DecoGroup = 'tape' | 'clip' | 'stamp' | 'accent'
 
 /** 手账页的逻辑尺寸（所有坐标都用这个单位，显示时整体缩放） */
 export const PAGE_W = 360
@@ -23,6 +24,8 @@ export interface StickerItem extends BaseItem {
   h: number
   /** 评语：点开贴纸时显示在图片下面 */
   comment?: string
+  /** 是否为纯拼贴装饰贴纸（画布单击直接选中移动/旋转，不弹评语详情页） */
+  decorative?: boolean
   /** 历史遗留的原图 ID（旧数据备份与清理兼容保留，不再写入或展示） */
   photoId?: string
 }
@@ -65,6 +68,14 @@ export interface StickerMeta {
   builtin?: boolean
   /** 预设默认评语 */
   defaultComment?: string
+  /** 是否为手账装饰贴纸 */
+  decorative?: boolean
+  /** 装饰贴纸分组：胶带纸条 / 夹子票根 / 印章火漆 / 压花星芒 */
+  decoGroup?: DecoGroup
+  /** 贴纸库预览卡里的一句话拼贴用法提示 */
+  decoHint?: string
+  /** 贴到手账画布时的默认最大边长（逻辑像素，默认装饰贴纸比主图小巧） */
+  defaultSize?: number
   createdAt: number
 }
 

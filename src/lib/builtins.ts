@@ -1,6 +1,6 @@
-// 内置精选模切手账贴纸包：24 张纯矢量分层 SVG（厚白边模切效果，零 SVG 滤镜，100% 兼容 <img> 与 <canvas> 导出）
+// 内置手账拼贴装饰贴纸包：12 款纯矢量分层 SVG（厚奶油白边模切效果，零 <filter>、零 <text>，100% 兼容 <img> 与 <canvas> 导出）
 import type { Category } from '../ai/taxonomy'
-import type { StickerMeta } from './types'
+import type { DecoGroup, StickerMeta } from './types'
 
 export const BUILTIN_PREFIX = 'builtin:'
 
@@ -8,11 +8,21 @@ export function isBuiltinId(imgId: string): boolean {
   return imgId.startsWith(BUILTIN_PREFIX)
 }
 
-interface BuiltinSpec {
+export const DECO_GROUP_NAME: Record<DecoGroup, string> = {
+  tape: '胶带纸条',
+  clip: '夹子票根',
+  stamp: '印章火漆',
+  accent: '压花星芒',
+}
+
+interface BuiltinDecoSpec {
   slug: string
   label: string
   category: Category
-  defaultComment: string
+  decoGroup: DecoGroup
+  decoHint: string
+  defaultSize: number
+  defs?: string
   sil: string
   art: string
 }
@@ -20,951 +30,629 @@ interface BuiltinSpec {
 const BASE_CREATED_AT = 1700000000000
 
 /**
- * 生成带厚奶油白边（#fffdf8）与浅暖纸边（#e6d7c3）的模切贴纸 SVG：
- * 底层剪影组通过圆角粗描边形成自然连贯的刀版轮廓，绝不使用易在 Canvas 失效的 <filter>
+ * 生成带厚奶油白边（#fffdf8）与浅暖纸边（#e6d7c3）的模切装饰贴纸 SVG：
+ * 底层剪影组通过圆角粗描边形成连贯刀版轮廓，零 <filter>、零 <text> 字体依赖
  */
-function buildStickerSvg(sil: string, art: string): string {
+function buildStickerSvg(sil: string, art: string, defs = ''): string {
   return (
     '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" viewBox="0 0 240 240" fill="none">' +
-    `<g fill="#e6d7c3" stroke="#e6d7c3" stroke-width="26" stroke-linecap="round" stroke-linejoin="round">${sil}</g>` +
-    `<g fill="#fffdf8" stroke="#fffdf8" stroke-width="23" stroke-linecap="round" stroke-linejoin="round">${sil}</g>` +
+    (defs ? `<defs>${defs}</defs>` : '') +
+    `<g fill="#e6d7c3" stroke="#e6d7c3" stroke-width="24" stroke-linecap="round" stroke-linejoin="round">${sil}</g>` +
+    `<g fill="#fffdf8" stroke="#fffdf8" stroke-width="21" stroke-linecap="round" stroke-linejoin="round">${sil}</g>` +
     art +
     '</svg>'
   )
 }
 
-/** 四芒星小点缀（同时可放入剪影组与画面组） */
-function starPath(cx: number, cy: number, r: number): string {
-  const k = +(r * 0.34).toFixed(1)
-  return `M${cx} ${cy - r}L${cx + k} ${cy - k}L${cx + r} ${cy}L${cx + k} ${cy + k}L${cx} ${cy + r}L${cx - k} ${cy + k}L${cx - r} ${cy}L${cx - k} ${cy - k}Z`
+/** 灵动微凹四芒星路径 */
+function sparklePath(cx: number, cy: number, rx: number, ry = rx, waist = 0.25): string {
+  const wx = +(rx * waist).toFixed(1)
+  const wy = +(ry * waist).toFixed(1)
+  return (
+    `M${cx} ${cy - ry}` +
+    `Q${cx + wx} ${cy - wy} ${cx + rx} ${cy}` +
+    `Q${cx + wx} ${cy + wy} ${cx} ${cy + ry}` +
+    `Q${cx - wx} ${cy + wy} ${cx - rx} ${cy}` +
+    `Q${cx - wx} ${cy - wy} ${cx} ${cy - ry}Z`
+  )
 }
 
-const SPECS: BuiltinSpec[] = [
-  // 1. 冰拿铁 (coffee)
-  {
-    slug: 'iced-latte',
-    label: '冰拿铁',
-    category: 'coffee',
-    defaultComment: '冰块轻轻碰撞着牛奶与浓缩，一口下去午后的困意全散了。',
-    sil:
-      '<path d="M134 38L146 41L127 110L115 107Z"/>' +
-      '<path d="M74 78C74 53 95 44 120 44C145 44 166 53 166 78Z"/>' +
-      '<rect x="68" y="74" width="104" height="12" rx="6"/>' +
-      '<path d="M74 84H166L154 192C153 198 148 202 142 202H98C92 202 87 198 86 192Z"/>' +
-      `<path d="${starPath(55, 64, 9)}"/>`,
-    art:
-      // 吸管（杯盖上方段）
-      '<path d="M133 38L145 41L133 82L121 79Z" fill="#e58f6b" stroke="#4a382c" stroke-width="4.2" stroke-linejoin="round"/>' +
-      '<path d="M130 49L142 52M126 62L138 65" stroke="#fffaf2" stroke-width="3" stroke-linecap="round"/>' +
-      // 圆顶杯盖
-      '<path d="M75 76C76 53 95 45 120 45C145 45 164 53 165 76Z" fill="#eef6f9" stroke="#4a382c" stroke-width="4.4" stroke-linejoin="round"/>' +
-      '<path d="M90 63C96 54 108 50 120 50" stroke="#ffffff" stroke-width="3.6" stroke-linecap="round"/>' +
-      // 杯身牛奶基底与分层咖啡
-      '<path d="M75 84H165L154 191C153.2 197 148 201 142 201H98C92 201 86.8 197 86 191Z" fill="#fff7ea"/>' +
-      // 下层燕麦奶阴影
-      '<path d="M82 148C98 142 114 154 130 148C144 143 153 147 158 149L154 191C153.2 197 148 201 142 201H98C92 201 86.8 197 86 191Z" fill="#f6ead7"/>' +
-      // 中层焦糖拿铁晕染
-      '<path d="M77 104H163L159 152C146 158 134 146 118 153C104 159 91 150 81 154Z" fill="#d9975b"/>' +
-      // 上层浓缩咖啡液
-      '<path d="M76 92H164L161 124C149 131 136 121 122 128C108 135 92 124 79 129Z" fill="#7c4e32"/>' +
-      // 杯内吸管段
-      '<path d="M124 84L134 86L117 156L107 153Z" fill="#e58f6b" fill-opacity="0.55"/>' +
-      // 圆润冰块
-      '<rect x="88" y="96" width="24" height="22" rx="6" transform="rotate(-10 88 96)" fill="#fffdf8" fill-opacity="0.86" stroke="#4a382c" stroke-width="3"/>' +
-      '<rect x="125" y="99" width="25" height="22" rx="6" transform="rotate(12 125 99)" fill="#fffdf8" fill-opacity="0.84" stroke="#4a382c" stroke-width="3"/>' +
-      '<rect x="104" y="124" width="24" height="21" rx="6" transform="rotate(-5 104 124)" fill="#fffdf8" fill-opacity="0.78" stroke="#4a382c" stroke-width="2.8"/>' +
-      // 牛皮纸隔热杯套 + 咖啡豆徽章
-      '<path d="M80 132H160L156 168H84Z" fill="#f3c57c" stroke="#4a382c" stroke-width="4"/>' +
-      '<circle cx="120" cy="150" r="12" fill="#fffaf2" stroke="#4a382c" stroke-width="3.2"/>' +
-      '<ellipse cx="120" cy="150" rx="5.5" ry="7.2" transform="rotate(-22 120 150)" fill="#7c4e32"/>' +
-      '<path d="M118 144C121 148 119 152 122 156" stroke="#fffaf2" stroke-width="2" stroke-linecap="round"/>' +
-      // 杯身高光与外框
-      '<path d="M85 92L92 186" stroke="#ffffff" stroke-width="4.5" stroke-linecap="round" stroke-opacity="0.72"/>' +
-      '<path d="M75 84H165L154 191C153.2 197 148 201 142 201H98C92 201 86.8 197 86 191Z" stroke="#4a382c" stroke-width="4.5" stroke-linejoin="round"/>' +
-      // 杯盖卡扣边
-      '<rect x="69" y="75" width="102" height="11" rx="5.5" fill="#fffdf8" stroke="#4a382c" stroke-width="4.3"/>' +
-      // 小星星
-      `<path d="${starPath(55, 64, 9)}" fill="#ffd88a" stroke="#4a382c" stroke-width="2.8" stroke-linejoin="round"/>`,
-  },
+/** 标准五角星路径 */
+function fiveStarPath(cx: number, cy: number, rOut: number, rIn: number, rotDeg = -90): string {
+  const pts: string[] = []
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 === 0 ? rOut : rIn
+    const a = ((rotDeg + i * 36) * Math.PI) / 180
+    const x = +(cx + Math.cos(a) * r).toFixed(1)
+    const y = +(cy + Math.sin(a) * r).toFixed(1)
+    pts.push(`${i === 0 ? 'M' : 'L'}${x} ${y}`)
+  }
+  return pts.join('') + 'Z'
+}
 
-  // 2. 手冲咖啡 (coffee)
-  {
-    slug: 'pour-over',
-    label: '手冲咖啡',
-    category: 'coffee',
-    defaultComment: '热水绕着圈慢慢注下，满屋子都是让人安心的烘焙香气。',
-    sil:
-      '<path fill="none" d="M104 42C99 50 106 56 102 64M126 38C121 47 128 53 124 62"/>' +
-      '<path d="M74 68H156L134 120H96Z"/>' +
-      '<path d="M148 76H168C176 76 180 83 177 91C174 99 165 104 142 106"/>' +
-      '<rect x="86" y="116" width="58" height="10" rx="5"/>' +
-      '<path d="M88 126H142L162 174C166 186 157 198 144 198H86C73 198 64 186 68 174Z"/>' +
-      '<path d="M142 134H168C178 134 184 142 182 154L178 176C176 184 168 186 160 182"/>',
-    art:
-      // 热气弧线
-      '<path d="M104 42C99 50 106 56 102 64M126 38C121 47 128 53 124 62" stroke="#e58f6b" stroke-width="4" stroke-linecap="round"/>' +
-      // 滤纸与咖啡粉闷蒸鼓包
-      '<path d="M84 68C94 56 136 56 146 68Z" fill="#fffaf2" stroke="#4a382c" stroke-width="3.6" stroke-linejoin="round"/>' +
-      '<path d="M92 69C102 61 128 61 138 69Z" fill="#8b5839"/>' +
-      // 滤杯右耳把手
-      '<path d="M146 78H166C174 78 178 85 174 92C171 98 162 103 139 104" stroke="#4a382c" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>' +
-      '<path d="M146 78H166C174 78 178 85 174 92C171 98 162 103 139 104" stroke="#e58f6b" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>' +
-      // 分享壶右侧手柄
-      '<path d="M142 135H167C176 135 181 142 179 152L175 173C173 180 166 182 158 179" stroke="#4a382c" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>' +
-      '<path d="M142 135H167C176 135 181 142 179 152L175 173C173 180 166 182 158 179" stroke="#8a5a3c" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>' +
-      // 玻璃分享壶壶身
-      '<path d="M89 125H141L161 173C165 185 156 198 143 198H87C74 198 65 185 69 173Z" fill="#eef6f8"/>' +
-      // 琥珀色咖啡液
-      '<path d="M75 157C92 152 108 160 124 155C137 151 147 154 155 157L161 173C165 185 156 198 143 198H87C74 198 65 185 69 173Z" fill="#7a472a"/>' +
-      '<ellipse cx="115" cy="157" rx="39" ry="6" fill="#b97241"/>' +
-      // 滴落的咖啡水珠
-      '<path d="M115 128C115 128 110 136 110 140C110 143 112.2 145 115 145C117.8 145 120 143 120 140C120 136 115 128 115 128Z" fill="#8b5230"/>' +
-      // 刻度与玻璃高光
-      '<path d="M83 142L76 180" stroke="#ffffff" stroke-width="4.5" stroke-linecap="round" stroke-opacity="0.78"/>' +
-      '<path d="M128 166H138M131 178H141" stroke="#fffaf2" stroke-width="2.8" stroke-linecap="round" stroke-opacity="0.75"/>' +
-      '<path d="M89 125H141L161 173C165 185 156 198 143 198H87C74 198 65 185 69 173Z" stroke="#4a382c" stroke-width="4.5" stroke-linejoin="round"/>' +
-      // 陶瓷条纹 V60 滤杯
-      '<path d="M74 68H156L134 119H96Z" fill="#e58f6b" stroke="#4a382c" stroke-width="4.5" stroke-linejoin="round"/>' +
-      '<path d="M92 74L104 114M115 74V114M138 74L126 114" stroke="#f6b899" stroke-width="3.2" stroke-linecap="round"/>' +
-      '<rect x="86" y="116" width="58" height="10" rx="5" fill="#f5b855" stroke="#4a382c" stroke-width="4"/>',
-  },
+/** 和纸胶带锯齿撕边路径（左右两端带真实胶带切割器/手撕锯齿） */
+function washiTapePath(
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  teeth: number,
+  amp: number,
+  arch = 1.5,
+  handJitter = false,
+): string {
+  const xm = +((x0 + x1) / 2).toFixed(1)
+  const steps = teeth * 2
+  const dy = (y1 - y0) / steps
+  const j = [0, 1.3, -0.9, 1.6, -1.2, 0.8, -1.4, 1.1, -0.7, 1.5, -1.0, 0.6, -0.8, 1.2]
+  let d = `M${x0} ${y0}Q${xm} ${+(y0 - arch).toFixed(1)} ${x1} ${y0}`
+  for (let i = 1; i < steps; i++) {
+    const y = +(y0 + dy * i).toFixed(1)
+    const delta = handJitter ? j[i % j.length] : 0
+    const x = +(i % 2 === 1 ? x1 + amp + delta : x1 - amp * 0.45 + delta * 0.5).toFixed(1)
+    d += `L${x} ${y}`
+  }
+  d += `L${x1} ${y1}Q${xm} ${+(y1 + arch).toFixed(1)} ${x0} ${y1}`
+  for (let i = 1; i < steps; i++) {
+    const y = +(y1 - dy * i).toFixed(1)
+    const delta = handJitter ? j[(i + 3) % j.length] : 0
+    const x = +(i % 2 === 1 ? x0 - amp - delta : x0 + amp * 0.45 - delta * 0.5).toFixed(1)
+    d += `L${x} ${y}`
+  }
+  return d + 'Z'
+}
 
-  // 3. 珍珠奶茶 (drink)
-  {
-    slug: 'boba-tea',
-    label: '珍珠奶茶',
-    category: 'drink',
-    defaultComment: '嚼着软糯黑糖珍珠喝一大口奶茶，快乐来得直接又实在。',
-    sil:
-      '<path d="M126 36L142 40L128 96L112 92Z"/>' +
-      '<ellipse cx="120" cy="72" rx="52" ry="12"/>' +
-      '<path d="M72 72H168L155 191C154 197 149 201 142 201H98C91 201 86 197 85 191Z"/>' +
-      `<path d="${starPath(182, 58, 9)}"/>`,
-    art:
-      // 薄荷宽吸管
-      '<path d="M126 37L141 41L129 88L114 84Z" fill="#8ecfc0" stroke="#4a382c" stroke-width="4.3" stroke-linejoin="round"/>' +
-      '<ellipse cx="133.5" cy="39" rx="7.8" ry="3.2" transform="rotate(14 133.5 39)" fill="#6ab5a4" stroke="#4a382c" stroke-width="3.2"/>' +
-      // 奶茶杯身
-      '<path d="M73 74H167L155 190C154 196.5 148.5 201 142 201H98C91.5 201 86 196.5 85 190Z" fill="#efc79e"/>' +
-      // 顶部奶盖分层
-      '<path d="M74 74H166L163 103C149 109 135 100 120 106C105 112 90 102 77 106Z" fill="#fffaf0"/>' +
-      // 黑糖虎纹挂壁
-      '<path d="M82 142C94 136 98 152 108 146M158 138C146 132 140 149 131 144" stroke="#9e5d34" stroke-width="5.5" stroke-linecap="round" stroke-opacity="0.55"/>' +
-      // 吸管杯内剪影
-      '<path d="M116 84L129 87L115 148L102 145Z" fill="#8ecfc0" fill-opacity="0.45"/>' +
-      // 软糯黑糖珍珠群 + 高光点
-      '<circle cx="98" cy="184" r="9.5" fill="#4a382c"/><circle cx="95" cy="181" r="2.5" fill="#fffaf2"/>' +
-      '<circle cx="119" cy="187" r="10" fill="#4a382c"/><circle cx="116" cy="184" r="2.6" fill="#fffaf2"/>' +
-      '<circle cx="141" cy="184" r="9.5" fill="#4a382c"/><circle cx="138" cy="181" r="2.5" fill="#fffaf2"/>' +
-      '<circle cx="93" cy="164" r="9" fill="#5c3e2b"/><circle cx="90" cy="161" r="2.3" fill="#fffaf2"/>' +
-      '<circle cx="111" cy="168" r="9.2" fill="#4a382c"/><circle cx="108" cy="165" r="2.4" fill="#fffaf2"/>' +
-      '<circle cx="131" cy="166" r="9.2" fill="#5c3e2b"/><circle cx="128" cy="163" r="2.4" fill="#fffaf2"/>' +
-      '<circle cx="148" cy="163" r="8.5" fill="#4a382c"/><circle cx="145" cy="160" r="2.2" fill="#fffaf2"/>' +
-      // 呆萌笑脸贴标
-      '<ellipse cx="120" cy="128" rx="22" ry="16" fill="#fffdf8" stroke="#4a382c" stroke-width="3.4"/>' +
-      '<circle cx="112" cy="126" r="2.5" fill="#4a382c"/><circle cx="128" cy="126" r="2.5" fill="#4a382c"/>' +
-      '<ellipse cx="107" cy="131" rx="3.8" ry="2.2" fill="#f6a69e"/><ellipse cx="133" cy="131" rx="3.8" ry="2.2" fill="#f6a69e"/>' +
-      '<path d="M116 131C118 134 122 134 124 131" stroke="#4a382c" stroke-width="2.6" stroke-linecap="round"/>' +
-      // 高光与杯轮廓
-      '<path d="M84 90L91 182" stroke="#ffffff" stroke-width="4.5" stroke-linecap="round" stroke-opacity="0.68"/>' +
-      '<path d="M73 74H167L155 190C154 196.5 148.5 201 142 201H98C91.5 201 86 196.5 85 190Z" stroke="#4a382c" stroke-width="4.5" stroke-linejoin="round"/>' +
-      // 封口膜顶盖
-      '<ellipse cx="120" cy="73" rx="51" ry="11" fill="#f6b8ae" stroke="#4a382c" stroke-width="4.4"/>' +
-      '<ellipse cx="120" cy="73" rx="38" ry="6.5" fill="#ffe6df"/>' +
-      `<path d="${starPath(182, 58, 9)}" fill="#ffd88a" stroke="#4a382c" stroke-width="2.8" stroke-linejoin="round"/>`,
-  },
+/** 复古齿孔票根路径（四角内凹圆弧 + 左右检票半圆缺口 + 副券撕线上下齿孔） */
+function retroTicketPath(x0: number, y0: number, x1: number, y1: number, stubX: number): string {
+  const cr = 10
+  const sr = 6.5
+  const tr = 10.5
+  const ym = +((y0 + y1) / 2).toFixed(1)
+  return (
+    `M${x0 + cr} ${y0}` +
+    `H${stubX - sr}A${sr} ${sr} 0 0 0 ${stubX + sr} ${y0}` +
+    `H${x1 - cr}A${cr} ${cr} 0 0 0 ${x1} ${y0 + cr}` +
+    `V${ym - tr}A${tr} ${tr} 0 0 0 ${x1} ${ym + tr}` +
+    `V${y1 - cr}A${cr} ${cr} 0 0 0 ${x1 - cr} ${y1}` +
+    `H${stubX + sr}A${sr} ${sr} 0 0 0 ${stubX - sr} ${y1}` +
+    `H${x0 + cr}A${cr} ${cr} 0 0 0 ${x0} ${y1 - cr}` +
+    `V${ym + tr}A${tr} ${tr} 0 0 0 ${x0} ${ym - tr}` +
+    `V${y0 + cr}A${cr} ${cr} 0 0 0 ${x0 + cr} ${y0}Z`
+  )
+}
 
-  // 4. 柠檬气泡水 (drink)
-  {
-    slug: 'lemon-soda',
-    label: '柠檬气泡水',
-    category: 'drink',
-    defaultComment: '咕嘟咕嘟冒着气泡的清爽酸甜，把一整天的闷热都吹散了。',
-    sil:
-      '<path d="M88 40L100 43L110 92L98 94Z"/>' +
-      '<circle cx="162" cy="72" r="25"/>' +
-      '<path d="M72 72H158L152 192C151.5 198 146.5 202 140 202H90C83.5 202 78.5 198 78 192Z"/>' +
-      '<path d="M118 68C121 52 136 46 144 58C136 68 124 72 118 68Z"/>',
-    art:
-      // 杯沿整片黄柠檬
-      '<circle cx="162" cy="72" r="24" fill="#f5b855" stroke="#4a382c" stroke-width="4.3"/>' +
-      '<circle cx="162" cy="72" r="19" fill="#fffaf0"/>' +
-      '<circle cx="162" cy="72" r="15.5" fill="#ffd88a"/>' +
-      '<path d="M162 56V88M146 72H178M151 61L173 83M173 61L151 83" stroke="#fffaf0" stroke-width="2.4"/>' +
-      // 吸管与薄荷叶
-      '<path d="M88 41L99 44L108 86L97 88Z" fill="#f69a8e" stroke="#4a382c" stroke-width="4.1" stroke-linejoin="round"/>' +
-      '<path d="M118 70C119 52 135 45 144 57C137 68 126 73 118 70Z" fill="#6ab596" stroke="#4a382c" stroke-width="3.8" stroke-linejoin="round"/>' +
-      '<path d="M121 67L137 56" stroke="#4a382c" stroke-width="2.4" stroke-linecap="round"/>' +
-      // 玻璃杯与沁凉苏打水
-      '<path d="M73 74H157L151 191C150.5 197 146 201 140 201H90C84 201 79.5 197 79 191Z" fill="#eef9f6"/>' +
-      '<path d="M75 98C92 93 108 103 124 97C137 92 147 96 155 99L151 191C150.5 197 146 201 140 201H90C84 201 79.5 197 79 191Z" fill="#bcebe0"/>' +
-      '<path d="M77 144C95 138 113 150 131 143C141 139 148 142 153 145L151 191C150.5 197 146 201 140 201H90C84 201 79.5 197 79 191Z" fill="#8ecfc0"/>' +
-      // 杯内半片柠檬与冰块
-      '<path d="M92 152A22 22 0 0 1 134 142Z" fill="#ffd88a" stroke="#f5b855" stroke-width="4" stroke-linejoin="round"/>' +
-      '<path d="M95 150A18 18 0 0 1 130 142Z" fill="#ffe79e"/>' +
-      '<rect x="90" y="108" width="24" height="22" rx="6" transform="rotate(-12 90 108)" fill="#fffdf8" fill-opacity="0.82" stroke="#4a382c" stroke-width="2.8"/>' +
-      // 咕嘟气泡
-      '<circle cx="134" cy="118" r="4.5" fill="#fffdf8"/><circle cx="124" cy="132" r="3.2" fill="#fffdf8"/>' +
-      '<circle cx="102" cy="174" r="4" fill="#fffdf8"/><circle cx="132" cy="170" r="5" fill="#fffdf8"/>' +
-      '<circle cx="118" cy="183" r="3.2" fill="#fffdf8"/>' +
-      // 杯壁高光与描边
-      '<path d="M84 86L88 184" stroke="#ffffff" stroke-width="4.6" stroke-linecap="round" stroke-opacity="0.8"/>' +
-      '<path d="M73 74H157L151 191C150.5 197 146 201 140 201H90C84 201 79.5 197 79 191Z" stroke="#4a382c" stroke-width="4.5" stroke-linejoin="round"/>',
-  },
+/** 花边纪念章外框路径（四边均匀圆润外凸蕾丝花边） */
+function scallopedSealPath(cx: number, cy: number, half: number, count: number): string {
+  const x0 = cx - half
+  const y0 = cy - half
+  const x1 = cx + half
+  const y1 = cy + half
+  const step = (half * 2) / count
+  const r = +(step * 0.54).toFixed(1)
+  let d = `M${x0} ${y0}`
+  for (let i = 1; i <= count; i++) d += `A${r} ${r} 0 0 1 ${+(x0 + step * i).toFixed(1)} ${y0}`
+  for (let i = 1; i <= count; i++) d += `A${r} ${r} 0 0 1 ${x1} ${+(y0 + step * i).toFixed(1)}`
+  for (let i = 1; i <= count; i++) d += `A${r} ${r} 0 0 1 ${+(x1 - step * i).toFixed(1)} ${y1}`
+  for (let i = 1; i <= count; i++) d += `A${r} ${r} 0 0 1 ${x0} ${+(y1 - step * i).toFixed(1)}`
+  return d + 'Z'
+}
 
-  // 5. 草莓奶油蛋糕 (dessert)
-  {
-    slug: 'strawberry-cake',
-    label: '草莓奶油蛋糕',
-    category: 'dessert',
-    defaultComment: '蓬松海绵蛋糕夹着鲜甜草莓，挖下一勺就是温柔的小奖励。',
-    sil:
-      '<ellipse cx="120" cy="179" rx="76" ry="20"/>' +
-      '<path d="M62 118L134 74L178 104V174L62 174Z"/>' +
-      '<circle cx="130" cy="76" r="18"/>' +
-      '<path d="M130 50C120 50 114 62 120 74C125 82 135 82 140 74C146 62 140 50 130 50Z"/>',
-    art:
-      // 天空蓝花边甜品盘
-      '<ellipse cx="120" cy="180" rx="75" ry="19" fill="#8fbce6" stroke="#4a382c" stroke-width="4.4"/>' +
-      '<ellipse cx="120" cy="178" rx="61" ry="13" fill="#dcebf9" stroke="#fffdf8" stroke-width="2.5"/>' +
-      // 蛋糕侧面（海绵层 + 奶油夹心层）
-      '<path d="M64 118H176V172C176 175 173 177 170 177H70C67 177 64 175 64 172Z" fill="#ffd88a"/>' +
-      '<rect x="64" y="138" width="112" height="17" fill="#fffdf8"/>' +
-      // 夹心草莓切面
-      '<ellipse cx="86" cy="146.5" rx="10" ry="6.5" fill="#ea6a63"/><ellipse cx="86" cy="146.5" rx="4" ry="2.5" fill="#ffd88a"/>' +
-      '<ellipse cx="120" cy="146.5" rx="10" ry="6.5" fill="#ea6a63"/><ellipse cx="120" cy="146.5" rx="4" ry="2.5" fill="#ffd88a"/>' +
-      '<ellipse cx="154" cy="146.5" rx="10" ry="6.5" fill="#ea6a63"/><ellipse cx="154" cy="146.5" rx="4" ry="2.5" fill="#ffd88a"/>' +
-      // 蛋糕顶层奶油抹面与垂挂波浪
-      '<path d="M62 118L134 74L178 104L178 122C168 128 159 119 150 125C140 131 130 120 120 126C110 132 100 120 90 126C80 131 71 122 62 126Z" fill="#fffdf8"/>' +
-      // 蛋糕主体墨线
-      '<path d="M64 118V172C64 175 67 177 70 177H170C173 177 176 175 176 172V104" stroke="#4a382c" stroke-width="4.4" stroke-linejoin="round"/>' +
-      '<path d="M62 118L134 74L178 104L178 122C168 128 159 119 150 125C140 131 130 120 120 126C110 132 100 120 90 126C80 131 71 122 62 126Z" stroke="#4a382c" stroke-width="4.4" stroke-linejoin="round"/>' +
-      // 裱花奶油球
-      '<path d="M111 87C111 78 119 72 130 72C141 72 149 78 149 87C149 93 141 97 130 97C119 97 111 93 111 87Z" fill="#fffdf8" stroke="#4a382c" stroke-width="3.8"/>' +
-      // 顶部整颗红颜草莓
-      '<path d="M130 48C117 48 111 61 116 74C120 83 126 87 130 87C134 87 140 83 144 74C149 61 143 48 130 48Z" fill="#ea6a63" stroke="#4a382c" stroke-width="4.2" stroke-linejoin="round"/>' +
-      '<path d="M119 52C124 56 127 56 130 52C133 56 136 56 141 52L135 46L130 50L125 46Z" fill="#6ab596" stroke="#4a382c" stroke-width="3.2" stroke-linejoin="round"/>' +
-      '<circle cx="125" cy="64" r="1.8" fill="#ffd88a"/><circle cx="135" cy="64" r="1.8" fill="#ffd88a"/><circle cx="130" cy="73" r="1.8" fill="#ffd88a"/>',
-  },
+const PLAID_TAPE_D = washiTapePath(35, 84, 205, 156, 6, 5.5, 1.5, false)
+const POLKA_TAPE_D = washiTapePath(35, 86, 205, 154, 5, 5.8, 1.2, true)
+const TICKET_D = retroTicketPath(30, 68, 210, 172, 158)
+const SUNNY_SEAL_D = scallopedSealPath(120, 120, 66, 6)
 
-  // 6. 焦糖布丁 (dessert)
+const SPECS: BuiltinDecoSpec[] = [
+  // ==================== 1. tape (胶带纸条) ====================
+  // 1. 暖橘格纹胶带
   {
-    slug: 'caramel-pudding',
-    label: '焦糖布丁',
-    category: 'dessert',
-    defaultComment: '微苦焦糖顺着嫩滑布丁淌下来，晃一晃心都跟着软乎乎的。',
-    sil:
-      '<ellipse cx="120" cy="176" rx="76" ry="22"/>' +
-      '<path d="M66 172L82 96C84 88 98 84 120 84C142 84 156 88 158 96L174 172Z"/>' +
-      '<circle cx="120" cy="78" r="18"/>' +
-      '<circle cx="122" cy="60" r="12"/>' +
-      '<path fill="none" d="M124 50C130 40 140 38 146 42"/>',
-    art:
-      // 暖白复古高脚甜品碟
-      '<path d="M98 184L92 198H148L142 184Z" fill="#ead8c2" stroke="#4a382c" stroke-width="4" stroke-linejoin="round"/>' +
-      '<ellipse cx="120" cy="175" rx="75" ry="21" fill="#fffaf2" stroke="#4a382c" stroke-width="4.4"/>' +
-      '<ellipse cx="120" cy="175" rx="63" ry="15" fill="none" stroke="#e58f6b" stroke-width="2.8" stroke-dasharray="6 5"/>' +
-      // 碟底焦糖酱池
-      '<ellipse cx="120" cy="173" rx="54" ry="12" fill="#9c5528"/>' +
-      // Q弹蛋奶布丁主体
-      '<path d="M68 170L83 98C85 90 99 86 120 86C141 86 155 90 157 98L172 170C160 179 80 179 68 170Z" fill="#ffd88a"/>' +
-      '<path d="M134 92L157 98L172 170C162 176 146 178 130 178L138 110Z" fill="#f5b855" fill-opacity="0.55"/>' +
-      // 焦糖淋面（流淌水滴边）
-      '<path d="M83 98C85 90 99 86 120 86C141 86 155 90 157 98L161 117C155 121 151 113 146 118C141 124 137 132 131 132C125 132 124 117 117 117C110 117 108 129 101 129C94 129 93 116 87 117L79 116Z" fill="#7c4120"/>' +
-      '<ellipse cx="114" cy="96" rx="22" ry="5" fill="#b46835"/>' +
-      // 布丁高光与轮廓
-      '<path d="M80 130L75 160" stroke="#ffffff" stroke-width="4.5" stroke-linecap="round" stroke-opacity="0.75"/>' +
-      '<path d="M68 170L83 98C85 90 99 86 120 86C141 86 155 90 157 98L172 170C160 179 80 179 68 170Z" stroke="#4a382c" stroke-width="4.5" stroke-linejoin="round"/>' +
-      // 奶油花 + 红樱桃
-      '<path d="M102 84C102 74 110 68 120 68C130 68 138 74 138 84C138 90 130 94 120 94C110 94 102 90 102 84Z" fill="#fffdf8" stroke="#4a382c" stroke-width="3.8"/>' +
-      '<path d="M124 52C129 41 139 38 146 42" stroke="#4a382c" stroke-width="3.6" stroke-linecap="round"/>' +
-      '<circle cx="121" cy="61" r="11.5" fill="#ea6a63" stroke="#4a382c" stroke-width="3.8"/>' +
-      '<circle cx="117" cy="57" r="3" fill="#ffffff" fill-opacity="0.8"/>',
-  },
-
-  // 7. 黄油可颂 (dessert)
-  {
-    slug: 'croissant',
-    label: '黄油可颂',
-    category: 'dessert',
-    defaultComment: '刚出炉的酥皮掉着细碎金黄，空气里满是浓郁的黄油香气。',
-    sil:
-      '<g transform="rotate(-14 120 124)">' +
-      '<ellipse cx="52" cy="152" rx="21" ry="16" transform="rotate(30 52 152)"/>' +
-      '<ellipse cx="188" cy="152" rx="21" ry="16" transform="rotate(-30 188 152)"/>' +
-      '<ellipse cx="76" cy="126" rx="28" ry="24" transform="rotate(18 76 126)"/>' +
-      '<ellipse cx="164" cy="126" rx="28" ry="24" transform="rotate(-18 164 126)"/>' +
-      '<ellipse cx="120" cy="108" rx="40" ry="32"/>' +
-      '</g>' +
-      `<path d="${starPath(60, 68, 9.5)}"/>` +
-      `<path d="${starPath(180, 78, 7.5)}"/>`,
-    art:
-      '<g transform="rotate(-14 120 124)">' +
-      // 两端酥脆羊角尖
-      '<path d="M36 158C31 145 43 130 62 134C73 137 75 154 64 163C53 172 40 168 36 158Z" fill="#d97c43" stroke="#4a382c" stroke-width="4.3" stroke-linejoin="round"/>' +
-      '<path d="M204 158C209 145 197 130 178 134C167 137 165 154 176 163C187 172 200 168 204 158Z" fill="#d97c43" stroke="#4a382c" stroke-width="4.3" stroke-linejoin="round"/>' +
-      // 第二层酥皮卷
-      '<path d="M53 134C51 111 72 96 95 102C108 106 106 138 89 149C72 159 55 151 53 134Z" fill="#eb9b4f" stroke="#4a382c" stroke-width="4.4" stroke-linejoin="round"/>' +
-      '<path d="M187 134C189 111 168 96 145 102C132 106 134 138 151 149C168 159 185 151 187 134Z" fill="#eb9b4f" stroke="#4a382c" stroke-width="4.4" stroke-linejoin="round"/>' +
-      '<path d="M66 113C74 107 84 107 90 113M174 113C166 107 156 107 150 113" stroke="#ffd88a" stroke-width="4" stroke-linecap="round"/>' +
-      // 中央最饱满的金黄开酥层
-      '<path d="M82 108C82 81 99 70 120 70C141 70 158 81 158 108C158 131 141 144 120 144C99 144 82 131 82 108Z" fill="#f5b855" stroke="#4a382c" stroke-width="4.5"/>' +
-      '<path d="M90 98C101 80 139 80 150 98C138 91 102 91 90 98Z" fill="#ffd88a"/>' +
-      '<path d="M103 85C114 81 126 81 137 85" stroke="#fffdf8" stroke-width="4.5" stroke-linecap="round" stroke-opacity="0.84"/>' +
-      '<path d="M95 112C110 105 130 105 145 112M97 127C111 135 129 135 143 127" stroke="#d4783e" stroke-width="3.8" stroke-linecap="round"/>' +
-      '</g>' +
-      `<path d="${starPath(60, 68, 9.5)}" fill="#ffd88a" stroke="#4a382c" stroke-width="2.8" stroke-linejoin="round"/>` +
-      `<path d="${starPath(180, 78, 7.5)}" fill="#ffd88a" stroke="#4a382c" stroke-width="2.6" stroke-linejoin="round"/>`,
-  },
-
-  // 8. 溏心蛋吐司 (food)
-  {
-    slug: 'egg-toast',
-    label: '溏心蛋吐司',
-    category: 'food',
-    defaultComment: '吐司烤得金黄酥脆，戳破流心蛋黄的那一刻幸福感拉满了。',
-    sil:
-      '<path d="M56 98C46 84 56 54 88 54C104 54 114 60 120 66C126 60 136 54 152 54C184 54 194 84 184 98L180 182C179 191 172 198 162 198H78C68 198 61 191 60 182Z"/>',
-    art:
-      // 厚切焦糖吐司外皮阴影层（立体厚度）
-      '<path d="M60 104L184 104L180 184C179 193 172 199 162 199H78C68 199 61 193 60 184Z" fill="#c9743c"/>' +
-      // 吐司烤边主形
-      '<path d="M57 96C47 82 57 54 88 54C104 54 114 60 120 66C126 60 136 54 152 54C183 54 193 82 183 96L179 178C178 187 171 194 161 194H79C69 194 62 187 61 178Z" fill="#df8b4e" stroke="#4a382c" stroke-width="4.5" stroke-linejoin="round"/>' +
-      // 奶香吐司内芯 + 微烤浅黄圈
-      '<path d="M68 97C61 86 68 65 90 65C104 65 114 71 120 76C126 71 136 65 150 65C172 65 179 86 172 97L168 173C167.5 179 163 183 157 183H83C77 183 72.5 179 72 173Z" fill="#fff5de"/>' +
-      '<rect x="82" y="88" width="76" height="80" rx="22" fill="#f7dfa8" fill-opacity="0.65"/>' +
-      // 云朵状煎蛋白
-      '<path d="M84 114C82 96 98 85 116 89C128 84 148 90 152 106C162 116 160 136 148 146C152 160 138 172 122 168C108 174 90 166 88 152C76 144 74 126 84 114Z" fill="#fffdf8" stroke="#4a382c" stroke-width="4" stroke-linejoin="round"/>' +
-      // 橙黄流心蛋黄
-      '<circle cx="121" cy="129" r="22" fill="#f59b3d" stroke="#4a382c" stroke-width="3.8"/>' +
-      '<circle cx="120" cy="128" r="16" fill="#ffb84d"/>' +
-      '<ellipse cx="113" cy="121" rx="6" ry="3.8" transform="rotate(-28 113 121)" fill="#ffffff" fill-opacity="0.88"/>' +
-      '<circle cx="127" cy="136" r="2.5" fill="#ffffff" fill-opacity="0.65"/>' +
-      // 欧芹与黑胡椒碎点缀
-      '<circle cx="96" cy="108" r="2.6" fill="#6ab596"/><circle cx="144" cy="112" r="2.6" fill="#6ab596"/>' +
-      '<circle cx="98" cy="150" r="2.8" fill="#6ab596"/><circle cx="141" cy="151" r="2.4" fill="#6ab596"/>',
-  },
-
-  // 9. 日式拉面 (food)
-  {
-    slug: 'ramen-bowl',
-    label: '日式拉面',
-    category: 'food',
-    defaultComment: '热气腾腾的浓汤裹着劲道面条，一口热汤下肚整个人都暖了。',
-    sil:
-      '<path d="M58 76L190 62L192 78L60 92Z"/>' +
-      '<path d="M84 82H164V112H84Z"/>' +
-      '<path d="M138 74L170 63L180 112L144 118Z"/>' +
-      '<ellipse cx="120" cy="120" rx="74" ry="26"/>' +
-      '<path d="M46 120H194C192 166 164 195 120 195C76 195 48 166 46 120Z"/>' +
-      '<rect x="88" y="189" width="64" height="12" rx="5"/>',
-    art:
-      // 碗后方海苔片
-      '<path d="M138 74L169 63L180 114L145 120Z" fill="#4f664b" stroke="#4a382c" stroke-width="4" stroke-linejoin="round"/>' +
-      '<path d="M148 77L164 71M151 89L167 83" stroke="#738f6d" stroke-width="2.5" stroke-linecap="round"/>' +
-      // 筷子（稳稳搭在碗沿与海苔前，挑起一缕热面）
-      '<path d="M92 78V108M102 77V108M112 76V106" stroke="#ffe59e" stroke-width="4.5" stroke-linecap="round"/>' +
-      '<path d="M58 74L190 60M60 85L191 71" stroke="#4a382c" stroke-width="7.8" stroke-linecap="round"/>' +
-      '<path d="M58 74L190 60M60 85L191 71" stroke="#d88c51" stroke-width="3.5" stroke-linecap="round"/>' +
-      // 碗口浓汤与配料区
-      '<ellipse cx="120" cy="120" rx="73" ry="26" fill="#fffaf2" stroke="#4a382c" stroke-width="4.4"/>' +
-      '<ellipse cx="120" cy="122" rx="65" ry="21" fill="#f3ae49"/>' +
-      // 劲道波浪面条
-      '<path d="M72 120C80 112 88 128 96 120C104 112 112 128 120 120M78 130C86 122 94 136 102 128C110 120 118 136 126 128" stroke="#ffe59e" stroke-width="5" stroke-linecap="round"/>' +
-      // 叉烧肉片
-      '<ellipse cx="88" cy="112" rx="22" ry="15" transform="rotate(-12 88 112)" fill="#f2baa1" stroke="#4a382c" stroke-width="3.6"/>' +
-      '<path d="M78 110C84 104 95 106 97 113C99 119 89 122 84 117" stroke="#c8754e" stroke-width="3.2" stroke-linecap="round"/>' +
-      // 溏心卤蛋半颗
-      '<ellipse cx="126" cy="109" rx="16" ry="12" transform="rotate(10 126 109)" fill="#fffdf8" stroke="#4a382c" stroke-width="3.5"/>' +
-      '<ellipse cx="126" cy="110" rx="8.5" ry="6.5" fill="#ee8838"/>' +
-      // 鸣门卷鱼板 + 葱花
-      '<ellipse cx="154" cy="122" rx="13" ry="10" fill="#fffdf8" stroke="#4a382c" stroke-width="3.2"/>' +
-      '<path d="M150 122C150 118 156 117 158 121C160 125 153 127 151 124" stroke="#f07e88" stroke-width="2.8" stroke-linecap="round"/>' +
-      '<circle cx="108" cy="127" r="4" fill="#6ab596"/><circle cx="116" cy="131" r="3.5" fill="#6ab596"/><circle cx="136" cy="128" r="3.8" fill="#6ab596"/>' +
-      // 碗足与陶土色拉面碗身
-      '<rect x="89" y="188" width="62" height="12" rx="5" fill="#c96f4d" stroke="#4a382c" stroke-width="4.2"/>' +
-      '<path d="M47 122C68 138 172 138 193 122C189 166 162 192 120 192C78 192 51 166 47 122Z" fill="#e58f6b" stroke="#4a382c" stroke-width="4.5" stroke-linejoin="round"/>' +
-      // 碗腹米白装饰带与波纹
-      '<path d="M55 146C82 158 158 158 185 146L180 160C155 171 85 171 60 160Z" fill="#fffaf2"/>' +
-      '<path d="M74 154H88M102 157H116M130 157H144M156 154H168" stroke="#4a382c" stroke-width="3" stroke-linecap="round"/>',
-  },
-
-  // 10. 红颜草莓 (fruit)
-  {
-    slug: 'strawberry',
-    label: '红颜草莓',
-    category: 'fruit',
-    defaultComment: '红扑扑的草莓还带着水珠，一口咬下去满嘴都是清甜果香。',
-    sil:
-      '<g transform="rotate(8 120 126)">' +
-      '<path fill="none" d="M120 44C122 54 120 62 120 68"/>' +
-      '<path d="M74 68C92 56 148 56 166 68C154 84 86 84 74 68Z"/>' +
-      '<path d="M120 62C74 62 58 100 68 138C78 172 104 198 120 198C136 198 162 172 172 138C182 100 166 62 120 62Z"/>' +
-      '</g>' +
-      '<circle cx="172" cy="76" r="18"/>',
-    art:
-      '<g transform="rotate(8 120 126)">' +
-      // 饱满草莓果实 + 暗部层次
-      '<path d="M120 64C75 64 60 100 70 137C79 171 104 197 120 197C136 197 161 171 170 137C180 100 165 64 120 64Z" fill="#ea6a63"/>' +
-      '<path d="M136 70C166 78 178 108 169 138C160 171 135 196 120 197C132 184 146 156 149 126C151 102 145 82 136 70Z" fill="#d3504b" fill-opacity="0.55"/>' +
-      // 水灵高光弧
-      '<path d="M84 96C80 112 82 128 88 142" stroke="#ffb5ae" stroke-width="7" stroke-linecap="round"/>' +
-      '<circle cx="88" cy="86" r="4" fill="#ffffff" fill-opacity="0.8"/>' +
-      // 草莓籽（水滴金黄点）
-      '<ellipse cx="102" cy="106" rx="2.6" ry="3.8" fill="#ffd88a"/><ellipse cx="124" cy="104" rx="2.6" ry="3.8" fill="#ffd88a"/><ellipse cx="145" cy="108" rx="2.6" ry="3.8" fill="#ffd88a"/>' +
-      '<ellipse cx="92" cy="128" rx="2.6" ry="3.8" fill="#ffd88a"/><ellipse cx="113" cy="127" rx="2.6" ry="3.8" fill="#ffd88a"/><ellipse cx="135" cy="128" rx="2.6" ry="3.8" fill="#ffd88a"/><ellipse cx="154" cy="128" rx="2.4" ry="3.6" fill="#ffd88a"/>' +
-      '<ellipse cx="102" cy="151" rx="2.6" ry="3.8" fill="#ffd88a"/><ellipse cx="123" cy="152" rx="2.6" ry="3.8" fill="#ffd88a"/><ellipse cx="143" cy="150" rx="2.6" ry="3.8" fill="#ffd88a"/>' +
-      '<ellipse cx="113" cy="173" rx="2.5" ry="3.6" fill="#ffd88a"/><ellipse cx="130" cy="173" rx="2.5" ry="3.6" fill="#ffd88a"/>' +
-      // 果实外轮廓
-      '<path d="M120 64C75 64 60 100 70 137C79 171 104 197 120 197C136 197 161 171 170 137C180 100 165 64 120 64Z" stroke="#4a382c" stroke-width="4.5" stroke-linejoin="round"/>' +
-      // 五瓣绿萼叶与果蒂
-      '<path d="M120 42C122 52 120 60 120 66" stroke="#4a382c" stroke-width="5" stroke-linecap="round"/>' +
-      '<path d="M120 62L96 54L104 72L72 68L98 84L120 74L142 84L168 68L136 72L144 54Z" fill="#6ab596" stroke="#4a382c" stroke-width="4" stroke-linejoin="round"/>' +
-      '</g>' +
-      // 旁边一朵小白草莓花
-      '<g transform="translate(172 76)">' +
-      '<circle cx="0" cy="-10" r="7.5" fill="#fffdf8" stroke="#4a382c" stroke-width="3"/>' +
-      '<circle cx="9.5" cy="-3" r="7.5" fill="#fffdf8" stroke="#4a382c" stroke-width="3"/>' +
-      '<circle cx="6" cy="8" r="7.5" fill="#fffdf8" stroke="#4a382c" stroke-width="3"/>' +
-      '<circle cx="-6" cy="8" r="7.5" fill="#fffdf8" stroke="#4a382c" stroke-width="3"/>' +
-      '<circle cx="-9.5" cy="-3" r="7.5" fill="#fffdf8" stroke="#4a382c" stroke-width="3"/>' +
-      '<circle cx="0" cy="0" r="6" fill="#ffd88a" stroke="#4a382c" stroke-width="2.8"/>' +
-      '</g>',
-  },
-
-  // 11. 阳光水蜜桃 (fruit)
-  {
-    slug: 'peach',
-    label: '阳光水蜜桃',
-    category: 'fruit',
-    defaultComment: '粉白渐变的蜜桃闻着就甜丝丝的，把夏天的温柔捧在手心。',
-    sil:
-      '<path d="M120 48C110 66 84 74 68 96C50 120 56 160 82 182C98 195 112 198 120 194C128 198 142 195 158 182C184 160 190 120 172 96C156 74 130 66 120 48Z"/>' +
-      '<path d="M122 186C146 196 178 186 184 166C166 156 140 166 122 186Z"/>' +
-      '<path d="M118 186C96 196 66 186 60 168C76 158 100 166 118 186Z"/>',
-    art:
-      // 蜜桃尖朝上的经典饱满水蜜桃造型 + 底部双绿叶承托
-      '<path d="M118 188C96 198 66 188 60 169C77 159 101 167 118 188Z" fill="#8ecfc0" stroke="#4a382c" stroke-width="4.1" stroke-linejoin="round"/>' +
-      '<path d="M122 188C146 198 178 188 184 167C166 157 140 167 122 188Z" fill="#6ab596" stroke="#4a382c" stroke-width="4.2" stroke-linejoin="round"/>' +
-      '<path d="M130 182C146 177 160 174 172 171" stroke="#4a382c" stroke-width="2.6" stroke-linecap="round"/>' +
-      // 奶油蜜桃柔粉底色
-      '<path d="M120 48C108 67 82 75 66 98C49 123 56 161 83 182C99 194 112 196 120 191C128 196 141 194 157 182C184 161 191 123 174 98C158 75 132 67 120 48Z" fill="#ffd9cc"/>' +
-      // 自然圆润蜜桃红晕（桃尖与两颊柔粉过渡）
-      '<ellipse cx="120" cy="116" rx="54" ry="48" fill="#f7aba0"/>' +
-      '<path d="M120 48C109 66 86 74 71 95C88 118 106 126 120 126C134 126 152 118 169 95C154 74 131 66 120 48Z" fill="#ef8383"/>' +
-      '<circle cx="92" cy="134" r="18" fill="#f59892" fill-opacity="0.55"/>' +
-      '<circle cx="148" cy="134" r="18" fill="#f59892" fill-opacity="0.55"/>' +
-      // 绒毛柔光与水珠
-      '<path d="M75 112C69 128 72 146 82 160" stroke="#fffaf4" stroke-width="6.5" stroke-linecap="round" stroke-opacity="0.76"/>' +
-      '<circle cx="154" cy="120" r="4.5" fill="#fffdf8" fill-opacity="0.85"/>' +
-      '<circle cx="160" cy="133" r="2.6" fill="#fffdf8" fill-opacity="0.85"/>' +
-      // 蜜桃轮廓与微弧桃缝线
-      '<path d="M120 48C108 67 82 75 66 98C49 123 56 161 83 182C99 194 112 196 120 191C128 196 141 194 157 182C184 161 191 123 174 98C158 75 132 67 120 48Z" stroke="#4a382c" stroke-width="4.5" stroke-linejoin="round"/>' +
-      '<path d="M120 96C132 122 132 158 120 190" stroke="#4a382c" stroke-width="3.6" stroke-linecap="round"/>',
-  },
-
-  // 12. 揣手橘猫 (cat)
-  {
-    slug: 'orange-cat',
-    label: '揣手橘猫',
-    category: 'cat',
-    defaultComment: '圆滚滚的橘猫揣着小手眯眼打盹，连晒太阳都格外认真。',
-    sil:
-      '<path d="M72 88L64 52L98 68Z"/>' +
-      '<path d="M168 88L176 52L142 68Z"/>' +
-      '<ellipse cx="120" cy="102" rx="48" ry="40"/>' +
-      '<path d="M54 156C54 116 80 96 120 96C160 96 186 116 186 156C186 182 164 194 120 194C76 194 54 182 54 156Z"/>' +
-      '<path d="M170 166C194 164 202 142 190 128C182 120 172 128 176 140"/>',
-    art:
-      // 弯弯虎斑尾巴
-      '<path d="M170 174C196 170 204 144 190 130C183 123 173 129 177 140C180 148 176 156 166 158" fill="#f5b855" stroke="#4a382c" stroke-width="4.3" stroke-linecap="round" stroke-linejoin="round"/>' +
-      '<path d="M188 138L196 135M189 151L197 152" stroke="#d97b43" stroke-width="4" stroke-linecap="round"/>' +
-      // 农民揣圆滚滚身体
-      '<path d="M55 156C55 118 82 98 120 98C158 98 185 118 185 156C185 182 164 193 120 193C76 193 55 182 55 156Z" fill="#f5b855" stroke="#4a382c" stroke-width="4.5"/>' +
-      // 背部橘色虎斑纹
-      '<path d="M62 140C72 138 78 142 82 146M60 156C70 155 76 158 80 162M178 140C168 138 162 142 158 146M180 156C170 155 164 158 160 162" stroke="#de7e46" stroke-width="5" stroke-linecap="round"/>' +
-      // 奶油胸毛围脖
-      '<path d="M90 132C90 120 150 120 150 132C150 154 136 168 120 168C104 168 90 154 90 132Z" fill="#fffaf0"/>' +
-      // 双耳
-      '<path d="M74 88L66 52L100 68Z" fill="#f5b855" stroke="#4a382c" stroke-width="4.4" stroke-linejoin="round"/>' +
-      '<path d="M77 83L72 60L93 70Z" fill="#f6b8ae"/>' +
-      '<path d="M166 88L174 52L140 68Z" fill="#f5b855" stroke="#4a382c" stroke-width="4.4" stroke-linejoin="round"/>' +
-      '<path d="M163 83L168 60L147 70Z" fill="#f6b8ae"/>' +
-      // 圆脑袋
-      '<ellipse cx="120" cy="100" rx="46" ry="38" fill="#f5b855" stroke="#4a382c" stroke-width="4.5"/>' +
-      // 额头王字橘纹
-      '<path d="M120 65V80M109 68L113 80M131 68L127 80M111 74H129" stroke="#d97b43" stroke-width="4" stroke-linecap="round"/>' +
-      // 眯眼微笑与腮红胡须
-      '<path d="M94 99C98 93 105 93 109 99M131 99C135 93 142 93 146 99" stroke="#4a382c" stroke-width="3.8" stroke-linecap="round"/>' +
-      '<ellipse cx="90" cy="108" rx="6.5" ry="4" fill="#f69e94"/><ellipse cx="150" cy="108" rx="6.5" ry="4" fill="#f69e94"/>' +
-      '<path d="M117 105H123L120 109Z" fill="#e57d75"/>' +
-      '<path d="M112 112C115 116 120 115 120 110C120 115 125 116 128 112" stroke="#4a382c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>' +
-      '<path d="M68 102L80 104M67 111L80 111M172 102L160 104M173 111L160 111" stroke="#4a382c" stroke-width="2.8" stroke-linecap="round"/>' +
-      // 揣在胸前的两只白手套小爪
-      '<path d="M88 184C88 170 100 165 116 168C122 170 122 186 114 189C102 192 88 190 88 184Z" fill="#fffdf8" stroke="#4a382c" stroke-width="3.8"/>' +
-      '<path d="M152 184C152 170 140 165 124 168C118 170 118 186 126 189C138 192 152 190 152 184Z" fill="#fffdf8" stroke="#4a382c" stroke-width="3.8"/>',
-  },
-
-  // 13. 三花小猫 (cat)
-  {
-    slug: 'calico-cat',
-    label: '三花小猫',
-    category: 'cat',
-    defaultComment: '顶着橘色和焦糖色花斑的小三花，歪头看人时心都要化了。',
-    sil:
-      '<path d="M74 84L66 48L100 64Z"/>' +
-      '<path d="M166 84L174 48L140 64Z"/>' +
-      '<ellipse cx="120" cy="96" rx="45" ry="38"/>' +
-      '<path d="M82 128H158L166 184C167 192 158 198 148 198H92C82 198 73 192 74 184Z"/>' +
-      '<path d="M158 178C186 174 194 140 184 114C180 104 168 108 170 120C172 138 168 156 154 162"/>',
-    art:
-      // 竖起的双色花尾巴
-      '<path d="M156 180C186 175 194 140 184 114C180 105 168 109 170 121C173 139 167 156 152 162Z" fill="#6b4e3d" stroke="#4a382c" stroke-width="4.3" stroke-linejoin="round"/>' +
-      '<circle cx="180" cy="126" r="9" fill="#e58f6b"/>' +
-      // 端坐奶油白身体 + 三花斑块
-      '<path d="M88 128H152C160 146 165 168 164 184C163 193 155 197 145 197H95C85 197 77 193 76 184C75 168 80 146 88 128Z" fill="#fffaf2"/>' +
-      '<path d="M136 138C150 140 160 152 162 168C150 172 138 164 136 150Z" fill="#e58f6b"/>' +
-      '<path d="M78 158C88 152 98 158 98 170C98 180 86 184 76 178Z" fill="#6b4e3d"/>' +
-      '<path d="M88 128H152C160 146 165 168 164 184C163 193 155 197 145 197H95C85 197 77 193 76 184C75 168 80 146 88 128Z" stroke="#4a382c" stroke-width="4.5" stroke-linejoin="round"/>' +
-      // 前腿与小肉球分割线
-      '<path d="M106 158V196M134 158V196M120 176V196" stroke="#4a382c" stroke-width="3.6" stroke-linecap="round"/>' +
-      // 薄荷项圈与金色小铃铛
-      '<path d="M90 131C106 138 134 138 150 131" stroke="#8ecfc0" stroke-width="8" stroke-linecap="round"/>' +
-      '<path d="M90 131C106 138 134 138 150 131" stroke="#4a382c" stroke-width="3" stroke-linecap="round"/>' +
-      '<circle cx="120" cy="140" r="8.5" fill="#ffd88a" stroke="#4a382c" stroke-width="3.4"/>' +
-      '<circle cx="120" cy="142" r="2" fill="#4a382c"/>' +
-      // 左橘耳 + 右咖耳
-      '<path d="M75 84L67 48L101 64Z" fill="#e58f6b" stroke="#4a382c" stroke-width="4.4" stroke-linejoin="round"/>' +
-      '<path d="M78 80L73 57L94 66Z" fill="#ffd8cb"/>' +
-      '<path d="M165 84L173 48L139 64Z" fill="#6b4e3d" stroke="#4a382c" stroke-width="4.4" stroke-linejoin="round"/>' +
-      '<path d="M162 80L167 57L146 66Z" fill="#f6b8ae"/>' +
-      // 脑袋与额头三花刘海斑
-      '<ellipse cx="120" cy="95" rx="44" ry="37" fill="#fffaf2"/>' +
-      '<path d="M78 86C80 68 96 58 114 59C112 75 98 88 78 86Z" fill="#e58f6b"/>' +
-      '<path d="M162 88C160 68 145 59 128 59C130 76 144 89 162 88Z" fill="#6b4e3d"/>' +
-      '<ellipse cx="120" cy="95" rx="44" ry="37" stroke="#4a382c" stroke-width="4.5"/>' +
-      // 灵动圆眼睛与表情
-      '<circle cx="102" cy="96" r="5.8" fill="#4a382c"/><circle cx="100" cy="94" r="2" fill="#ffffff"/>' +
-      '<circle cx="138" cy="96" r="5.8" fill="#4a382c"/><circle cx="136" cy="94" r="2" fill="#ffffff"/>' +
-      '<ellipse cx="90" cy="105" rx="6" ry="3.6" fill="#f6a096"/><ellipse cx="150" cy="105" rx="6" ry="3.6" fill="#f6a096"/>' +
-      '<path d="M117 101H123L120 105Z" fill="#f0827c"/>' +
-      '<path d="M113 108C116 112 120 111 120 106C120 111 124 112 127 108" stroke="#4a382c" stroke-width="2.9" stroke-linecap="round"/>',
-  },
-
-  // 14. 笑脸柴犬 (dog)
-  {
-    slug: 'shiba-dog',
-    label: '笑脸柴犬',
-    category: 'dog',
-    defaultComment: '飞机耳配着弯弯的豆豆眉，柴柴一笑好像所有烦恼都飞走了。',
-    sil:
-      '<path d="M68 92L52 50L98 66Z"/>' +
-      '<path d="M172 92L188 50L142 66Z"/>' +
-      '<ellipse cx="120" cy="112" rx="56" ry="48"/>' +
-      '<path d="M74 150H166L160 190C158 197 144 200 120 200C96 200 82 197 80 190Z"/>' +
-      '<ellipse cx="94" cy="193" rx="14" ry="8"/><ellipse cx="146" cy="193" rx="14" ry="8"/>',
-    art:
-      // 胸前绒毛身体 + 红色小领巾 + 两只圆爪子
-      '<path d="M78 152H162L156 189C154 196 140 199 120 199C100 199 86 196 84 189Z" fill="#efa554" stroke="#4a382c" stroke-width="4.4" stroke-linejoin="round"/>' +
-      '<ellipse cx="120" cy="182" rx="28" ry="16" fill="#fffaf0"/>' +
-      '<path d="M76 150C98 162 142 162 164 150L154 167C134 176 106 176 86 167Z" fill="#e56f5e" stroke="#4a382c" stroke-width="4" stroke-linejoin="round"/>' +
-      '<circle cx="120" cy="171" r="8" fill="#ffd88a" stroke="#4a382c" stroke-width="3.4"/>' +
-      '<ellipse cx="95" cy="193" rx="14" ry="8" fill="#fffdf8" stroke="#4a382c" stroke-width="3.8"/>' +
-      '<ellipse cx="145" cy="193" rx="14" ry="8" fill="#fffdf8" stroke="#4a382c" stroke-width="3.8"/>' +
-      // 元气三角柴犬耳
-      '<path d="M70 92L54 50L99 67Z" fill="#eb9f4e" stroke="#4a382c" stroke-width="4.5" stroke-linejoin="round"/>' +
-      '<path d="M74 86L63 59L91 70Z" fill="#fff5e4"/>' +
-      '<path d="M170 92L186 50L141 67Z" fill="#eb9f4e" stroke="#4a382c" stroke-width="4.5" stroke-linejoin="round"/>' +
-      '<path d="M166 86L177 59L149 70Z" fill="#fff5e4"/>' +
-      // 饱满赤柴大脸盘
-      '<path d="M64 114C64 80 88 62 120 62C152 62 176 80 176 114C176 144 154 160 120 160C86 160 64 144 64 114Z" fill="#efa554"/>' +
-      // 柴犬标志性白脸颊（里白 urajiro）与豆豆眉
-      '<path d="M68 122C68 106 84 102 98 112C106 98 134 98 142 112C156 102 172 106 172 122C170 146 150 159 120 159C90 159 70 146 68 122Z" fill="#fffaf2"/>' +
-      '<ellipse cx="101" cy="84" rx="7" ry="4.5" transform="rotate(-10 101 84)" fill="#fffaf2"/>' +
-      '<ellipse cx="139" cy="84" rx="7" ry="4.5" transform="rotate(10 139 84)" fill="#fffaf2"/>' +
-      '<path d="M64 114C64 80 88 62 120 62C152 62 176 80 176 114C176 144 154 160 120 160C86 160 64 144 64 114Z" stroke="#4a382c" stroke-width="4.5"/>' +
-      // 弯弯笑眼、黑鼻头与吐舌大笑
-      '<path d="M91 101C96 94 104 94 109 101M131 101C136 94 144 94 149 101" stroke="#4a382c" stroke-width="4" stroke-linecap="round"/>' +
-      '<ellipse cx="83" cy="115" rx="7" ry="4.2" fill="#f6a298"/><ellipse cx="157" cy="115" rx="7" ry="4.2" fill="#f6a298"/>' +
-      '<ellipse cx="120" cy="112" rx="7.5" ry="5.5" fill="#4a382c"/>' +
-      '<path d="M111 124C111 138 129 138 129 124Z" fill="#f28482" stroke="#4a382c" stroke-width="3.2" stroke-linejoin="round"/>' +
-      '<path d="M104 121C110 127 118 126 120 119C122 126 130 127 136 121" stroke="#4a382c" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>',
-  },
-
-  // 15. 垂耳小兔 (animal)
-  {
-    slug: 'lop-bunny',
-    label: '垂耳小兔',
-    category: 'animal',
-    defaultComment: '软乎乎的长耳朵垂在脸颊两边，安安静静待着就足够治愈。',
-    sil:
-      '<circle cx="120" cy="52" r="10"/>' +
-      '<ellipse cx="66" cy="122" rx="18" ry="44" transform="rotate(14 66 122)"/>' +
-      '<ellipse cx="174" cy="122" rx="18" ry="44" transform="rotate(-14 174 122)"/>' +
-      '<ellipse cx="120" cy="98" rx="44" ry="38"/>' +
-      '<ellipse cx="120" cy="158" rx="44" ry="38"/>',
-    art:
-      // 两侧软垂长兔耳（奶茶色耳尖渐变）
-      '<ellipse cx="67" cy="122" rx="17" ry="43" transform="rotate(14 67 122)" fill="#fff8ee" stroke="#4a382c" stroke-width="4.4"/>' +
-      '<ellipse cx="62" cy="142" rx="11" ry="20" transform="rotate(14 62 142)" fill="#f3cbbd"/>' +
-      '<ellipse cx="173" cy="122" rx="17" ry="43" transform="rotate(-14 173 122)" fill="#fff8ee" stroke="#4a382c" stroke-width="4.4"/>' +
-      '<ellipse cx="178" cy="142" rx="11" ry="20" transform="rotate(-14 178 142)" fill="#f3cbbd"/>' +
-      // 圆团子兔身
-      '<ellipse cx="120" cy="158" rx="43" ry="37" fill="#fffaf2" stroke="#4a382c" stroke-width="4.5"/>' +
-      '<ellipse cx="96" cy="188" rx="13" ry="7.5" fill="#fffdf8" stroke="#4a382c" stroke-width="3.6"/>' +
-      '<ellipse cx="144" cy="188" rx="13" ry="7.5" fill="#fffdf8" stroke="#4a382c" stroke-width="3.6"/>' +
-      // 圆润兔脑袋 + 头顶呆毛绒球
-      '<path d="M112 62C110 48 130 48 128 62" fill="#fffaf2" stroke="#4a382c" stroke-width="3.8" stroke-linecap="round"/>' +
-      '<ellipse cx="120" cy="98" rx="44" ry="37" fill="#fffaf2" stroke="#4a382c" stroke-width="4.5"/>' +
-      // 豆豆眼、粉鼻子与腮红
-      '<circle cx="102" cy="98" r="5.2" fill="#4a382c"/><circle cx="100.3" cy="96.2" r="1.8" fill="#ffffff"/>' +
-      '<circle cx="138" cy="98" r="5.2" fill="#4a382c"/><circle cx="136.3" cy="96.2" r="1.8" fill="#ffffff"/>' +
-      '<ellipse cx="90" cy="107" rx="6.8" ry="4" fill="#f6a89e"/><ellipse cx="150" cy="107" rx="6.8" ry="4" fill="#f6a89e"/>' +
-      '<path d="M116 104L120 108L124 104M120 108V114" stroke="#e57d78" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>' +
-      // 怀里抱着的迷你胡萝卜
-      '<g transform="rotate(-24 122 158)">' +
-      '<path d="M136 144C144 134 152 138 144 148M138 146C148 142 152 148 142 152" stroke="#6ab596" stroke-width="4.2" stroke-linecap="round"/>' +
-      '<path d="M100 160C100 151 138 144 140 154C142 164 102 169 100 160Z" fill="#e58f6b" stroke="#4a382c" stroke-width="3.6" stroke-linejoin="round"/>' +
-      '</g>' +
-      // 捧着胡萝卜的小爪子
-      '<circle cx="104" cy="156" r="8.5" fill="#fffdf8" stroke="#4a382c" stroke-width="3.6"/>' +
-      '<circle cx="136" cy="152" r="8.5" fill="#fffdf8" stroke="#4a382c" stroke-width="3.6"/>',
-  },
-
-  // 16. 小黄鸭 (animal)
-  {
-    slug: 'little-duck',
-    label: '小黄鸭',
-    category: 'animal',
-    defaultComment: '摇摇晃晃的小黄鸭顶着呆毛出门，今天也要快快乐乐玩水。',
-    sil:
-      '<path d="M112 52C108 38 128 38 128 54C136 42 148 48 138 60"/>' +
-      '<circle cx="116" cy="88" r="36"/>' +
-      '<ellipse cx="80" cy="96" rx="18" ry="10"/>' +
-      '<path d="M72 142C72 114 96 106 126 110C156 114 176 112 182 128C188 156 164 184 124 184C88 184 72 166 72 142Z"/>' +
-      '<ellipse cx="104" cy="192" rx="14" ry="7"/><ellipse cx="138" cy="192" rx="14" ry="7"/>',
-    art:
-      // 橙色小鸭蹼
-      '<path d="M106 180V191M94 193C98 187 114 187 118 193Z" fill="#e58f6b" stroke="#4a382c" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/>' +
-      '<path d="M138 180V191M126 193C130 187 146 187 150 193Z" fill="#e58f6b" stroke="#4a382c" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/>' +
-      // 圆鼓鼓小鸭身与翘尾巴
-      '<path d="M74 144C74 118 98 108 128 112C152 115 168 110 180 120C186 148 164 182 124 182C90 182 74 166 74 144Z" fill="#ffd88a"/>' +
-      '<path d="M84 162C104 176 154 174 174 144C168 168 148 182 124 182C98 182 82 172 84 162Z" fill="#f5b855" fill-opacity="0.55"/>' +
-      '<path d="M74 144C74 118 98 108 128 112C152 115 168 110 180 120C186 148 164 182 124 182C90 182 74 166 74 144Z" stroke="#4a382c" stroke-width="4.5" stroke-linejoin="round"/>' +
-      // 天空蓝小领巾
-      '<path d="M88 116C106 124 130 124 144 115L132 134C116 138 100 134 88 116Z" fill="#8fbce6" stroke="#4a382c" stroke-width="3.8" stroke-linejoin="round"/>' +
-      '<circle cx="114" cy="126" r="2.2" fill="#fffdf8"/><circle cx="126" cy="124" r="2.2" fill="#fffdf8"/>' +
-      // 小翅膀
-      '<path d="M112 136C128 130 152 136 154 150C156 162 132 166 114 156" fill="#f5c05e" stroke="#4a382c" stroke-width="4" stroke-linecap="round"/>' +
-      // 呆毛 + 鸭脑袋 + 扁扁橘嘴巴
-      '<path d="M114 55C110 40 127 40 126 54C134 43 145 49 135 59" fill="#ffd88a" stroke="#4a382c" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>' +
-      '<circle cx="116" cy="88" r="35" fill="#ffd88a" stroke="#4a382c" stroke-width="4.5"/>' +
-      '<path d="M86 88C70 86 62 92 64 99C66 106 78 107 90 102Z" fill="#e58f6b" stroke="#4a382c" stroke-width="4.2" stroke-linejoin="round"/>' +
-      '<circle cx="103" cy="84" r="5" fill="#4a382c"/><circle cx="101.5" cy="82.2" r="1.8" fill="#ffffff"/>' +
-      '<ellipse cx="116" cy="96" rx="6.5" ry="3.8" fill="#f69f95"/>',
-  },
-
-  // 17. 向日葵 (plant)
-  {
-    slug: 'sunflower',
-    label: '向日葵',
-    category: 'plant',
-    defaultComment: '永远朝着阳光舒展金黄花瓣，看一眼就觉得心里亮堂堂的。',
-    sil:
-      '<circle cx="120" cy="98" r="56"/>' +
-      '<path fill="none" d="M120 144C120 166 118 184 116 198"/>' +
-      '<path d="M118 168C98 152 72 156 68 174C82 188 104 184 118 168Z"/>' +
-      '<path d="M120 164C140 148 168 152 172 170C158 184 134 180 120 164Z"/>',
-    art:
-      // 花茎与对称心形绿叶
-      '<path d="M120 140C120 164 118 182 116 198" stroke="#5da382" stroke-width="9" stroke-linecap="round"/>' +
-      '<path d="M120 140C120 164 118 182 116 198" stroke="#4a382c" stroke-width="4.2" stroke-linecap="round"/>' +
-      '<path d="M118 170C98 152 72 156 68 174C82 188 104 184 118 170Z" fill="#6ab596" stroke="#4a382c" stroke-width="4.1" stroke-linejoin="round"/>' +
-      '<path d="M120 166C140 148 168 152 172 170C158 184 134 180 120 166Z" fill="#8ecfc0" stroke="#4a382c" stroke-width="4.1" stroke-linejoin="round"/>' +
-      // 后层琥珀金花瓣（8瓣旋转）
-      '<g transform="translate(120 98)">' +
-      [22.5, 67.5, 112.5, 157.5, 202.5, 247.5, 292.5, 337.5]
-        .map(
-          (deg) =>
-            `<ellipse cx="0" cy="-40" rx="12" ry="20" transform="rotate(${deg})" fill="#eb9d42" stroke="#4a382c" stroke-width="3.8"/>`,
-        )
-        .join('') +
-      // 前层明黄花瓣（8瓣旋转）
-      [0, 45, 90, 135, 180, 225, 270, 315]
-        .map(
-          (deg) =>
-            `<ellipse cx="0" cy="-41" rx="12.5" ry="21" transform="rotate(${deg})" fill="#ffd88a" stroke="#4a382c" stroke-width="4"/>`,
-        )
-        .join('') +
-      // 圆盘花蕊与网格葵花籽点
-      '<circle cx="0" cy="0" r="26" fill="#78492c" stroke="#4a382c" stroke-width="4.4"/>' +
-      '<circle cx="0" cy="0" r="20" fill="#5e3720"/>' +
-      '<circle cx="-8" cy="-8" r="2.3" fill="#eb9d42"/><circle cx="0" cy="-10" r="2.3" fill="#ffd88a"/><circle cx="8" cy="-8" r="2.3" fill="#eb9d42"/>' +
-      '<circle cx="-11" cy="0" r="2.3" fill="#ffd88a"/><circle cx="0" cy="0" r="2.5" fill="#eb9d42"/><circle cx="11" cy="0" r="2.3" fill="#ffd88a"/>' +
-      '<circle cx="-8" cy="8" r="2.3" fill="#eb9d42"/><circle cx="0" cy="10" r="2.3" fill="#ffd88a"/><circle cx="8" cy="8" r="2.3" fill="#eb9d42"/>' +
-      '</g>' +
-      // 珊瑚粉小蝴蝶结系带
-      '<path d="M118 184L102 177V191ZM118 184L134 177V191Z" fill="#f69e96" stroke="#4a382c" stroke-width="3.2" stroke-linejoin="round"/>' +
-      '<circle cx="118" cy="184" r="4.5" fill="#ffd88a" stroke="#4a382c" stroke-width="3"/>',
-  },
-
-  // 18. 粉色郁金香 (plant)
-  {
-    slug: 'tulip',
-    label: '粉色郁金香',
-    category: 'plant',
-    defaultComment: '含苞微绽的粉郁金香裹着春意，摆在桌角连空气都温柔起来。',
-    sil:
-      '<path d="M78 82C74 52 94 42 110 56C118 42 136 46 138 72C142 104 124 120 106 120C88 120 80 104 78 82Z"/>' +
-      '<path d="M138 100C138 76 154 68 166 78C176 70 186 80 182 102C178 122 164 130 152 128C140 126 138 114 138 100Z"/>' +
-      '<path d="M108 118L116 196M154 126L122 196"/>' +
-      '<path d="M114 190C84 174 68 136 74 114C92 126 106 154 116 184Z"/>' +
-      '<path d="M122 190C152 178 172 148 168 128C150 138 134 160 122 184Z"/>' +
-      '<ellipse cx="118" cy="186" rx="22" ry="11"/>',
-    art:
-      // 双花茎与修长抱茎绿叶
-      '<path d="M106 116C110 146 114 172 116 196M154 124C144 150 132 174 122 196" stroke="#5da382" stroke-width="6.5" stroke-linecap="round"/>' +
-      '<path d="M115 190C84 174 68 136 74 114C93 126 107 155 117 184Z" fill="#6ab596" stroke="#4a382c" stroke-width="4.2" stroke-linejoin="round"/>' +
-      '<path d="M121 190C152 178 172 148 168 128C150 138 134 160 121 184Z" fill="#8ecfc0" stroke="#4a382c" stroke-width="4.2" stroke-linejoin="round"/>' +
-      // 右侧小花苞
-      '<g transform="rotate(14 158 102)">' +
-      '<path d="M140 100C140 78 152 70 160 80C168 70 180 78 180 100C180 118 170 128 160 128C150 128 140 118 140 100Z" fill="#f7b6b0" stroke="#4a382c" stroke-width="4.1" stroke-linejoin="round"/>' +
-      '<path d="M160 76C168 86 170 108 160 128C150 108 152 86 160 76Z" fill="#ef8688" stroke="#4a382c" stroke-width="3.6" stroke-linejoin="round"/>' +
-      '</g>' +
-      // 左侧盛放主花朵（三层郁金香杯状花瓣）
-      '<g transform="rotate(-8 108 84)">' +
-      '<path d="M96 62C102 44 114 44 120 62Z" fill="#e56f76" stroke="#4a382c" stroke-width="3.8" stroke-linejoin="round"/>' +
-      '<path d="M78 82C76 54 92 46 108 62C124 46 140 54 138 82C136 108 124 120 108 120C92 120 80 108 78 82Z" fill="#f6a6a4" stroke="#4a382c" stroke-width="4.4" stroke-linejoin="round"/>' +
-      '<path d="M108 56C122 70 124 98 108 120C92 98 94 70 108 56Z" fill="#ee7f84" stroke="#4a382c" stroke-width="4" stroke-linejoin="round"/>' +
-      '<path d="M88 70C86 84 88 98 94 108" stroke="#fff5f2" stroke-width="4" stroke-linecap="round" stroke-opacity="0.72"/>' +
-      '</g>' +
-      // 薰衣草紫蝴蝶结扎带
-      '<path d="M118 184L98 175L100 194ZM118 184L138 175L136 194Z" fill="#c3aee8" stroke="#4a382c" stroke-width="3.6" stroke-linejoin="round"/>' +
-      '<circle cx="118" cy="184" r="5.5" fill="#ffd88a" stroke="#4a382c" stroke-width="3.4"/>',
-  },
-
-  // 19. 圆叶多肉 (plant)
-  {
-    slug: 'succulent',
-    label: '圆叶多肉',
-    category: 'plant',
-    defaultComment: '肉嘟嘟的叶片挤在小陶盆里，不声不响就把日子养得饱满。',
-    sil:
-      '<circle cx="120" cy="96" r="52"/>' +
-      '<rect x="66" y="128" width="108" height="18" rx="9"/>' +
-      '<path d="M74 144H166L154 192C153 197 148 200 142 200H98C92 200 87 197 86 192Z"/>',
-    art:
-      // 外圈饱满桃蛋/莲座多肉叶片（粉尖薄荷绿）
-      '<g transform="translate(120 98)">' +
-      [-140, -105, -70, -35, 0, 35, 70, 105, 140]
-        .map(
-          (deg) =>
-            `<g transform="rotate(${deg})"><ellipse cx="0" cy="-32" rx="16" ry="22" fill="#8ecfc0" stroke="#4a382c" stroke-width="4"/><circle cx="0" cy="-48" r="5.5" fill="#f49390"/></g>`,
-        )
-        .join('') +
-      // 内圈叶片
-      [-115, -65, -15, 35, 85, 135]
-        .map(
-          (deg) =>
-            `<g transform="rotate(${deg})"><ellipse cx="0" cy="-18" rx="12.5" ry="16" fill="#a8e2d4" stroke="#4a382c" stroke-width="3.6"/><circle cx="0" cy="-30" r="4" fill="#f49390"/></g>`,
-        )
-        .join('') +
-      '<circle cx="0" cy="-2" r="10" fill="#c9f0e5" stroke="#4a382c" stroke-width="3.4"/>' +
-      '<circle cx="0" cy="-4" r="3.5" fill="#f49390"/>' +
-      '</g>' +
-      // 陶土红小花盆与微笑表情
-      '<path d="M76 144H164L153 191C152 196.5 147.5 200 142 200H98C92.5 200 88 196.5 87 191Z" fill="#dd815b" stroke="#4a382c" stroke-width="4.5" stroke-linejoin="round"/>' +
-      '<rect x="67" y="128" width="106" height="18" rx="9" fill="#eb9b78" stroke="#4a382c" stroke-width="4.5"/>' +
-      '<path d="M78 134H114" stroke="#ffd8c4" stroke-width="3.5" stroke-linecap="round"/>' +
-      '<circle cx="107" cy="168" r="3" fill="#4a382c"/><circle cx="133" cy="168" r="3" fill="#4a382c"/>' +
-      '<ellipse cx="100" cy="173" rx="4.5" ry="2.6" fill="#f6b8ae"/><ellipse cx="140" cy="173" rx="4.5" ry="2.6" fill="#f6b8ae"/>' +
-      '<path d="M115 172C118 176 122 176 125 172" stroke="#4a382c" stroke-width="3" stroke-linecap="round"/>',
-  },
-
-  // 20. 复古钢笔 (stationery)
-  {
-    slug: 'fountain-pen',
-    label: '复古钢笔',
+    slug: 'plaid-tape',
+    label: '暖橘格纹胶带',
     category: 'stationery',
-    defaultComment: '笔尖划过纸面沙沙作响，那些认真写下的字会替你留住时光。',
-    sil:
-      '<g transform="rotate(42 124 116)">' +
-      '<rect x="104" y="34" width="32" height="118" rx="16"/>' +
-      '<path d="M126 50H146V94"/>' +
-      '<path d="M108 150H132L120 192Z"/>' +
-      '</g>' +
-      '<path fill="none" d="M68 176C48 184 52 198 78 194C102 190 112 178 134 186"/>' +
-      `<path d="${starPath(68, 72, 10)}"/>`,
+    decoGroup: 'tape',
+    decoHint: '斜贴在实拍贴纸的边角，像和纸胶带一样把照片稳稳压住',
+    defaultSize: 126,
+    defs: `<clipPath id="cp-plaid"><path d="${PLAID_TAPE_D}"/></clipPath>`,
+    sil: `<g transform="rotate(-12 120 120)"><path d="${PLAID_TAPE_D}"/></g>`,
     art:
-      // 墨水书写曲线
-      '<path d="M74 172C50 180 52 198 80 194C104 190 114 178 136 186" stroke="#4a382c" stroke-width="4.2" stroke-linecap="round"/>' +
-      // 斜置复古薄荷金夹钢笔
-      '<g transform="rotate(42 124 116)">' +
-      // 金色笔夹
-      '<path d="M134 48H146C149 48 151 50 151 53V92" stroke="#4a382c" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>' +
-      '<path d="M134 48H146C149 48 151 50 151 53V92" stroke="#f5b855" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>' +
-      '<circle cx="151" cy="93" r="4.5" fill="#ffd88a" stroke="#4a382c" stroke-width="2.8"/>' +
-      // 金属雕花笔尖
-      '<path d="M109 150H131L135 168L120 194L105 168Z" fill="#ffd88a" stroke="#4a382c" stroke-width="4.2" stroke-linejoin="round"/>' +
-      '<path d="M120 168V192" stroke="#4a382c" stroke-width="3" stroke-linecap="round"/>' +
-      '<circle cx="120" cy="166" r="3.6" fill="#4a382c"/>' +
-      // 深咖握笔处
-      '<path d="M107 128H133L130 152H110Z" fill="#6b4d3b" stroke="#4a382c" stroke-width="4.2" stroke-linejoin="round"/>' +
-      // 薄荷绿复古笔杆 + 金色中环
-      '<rect x="104" y="34" width="32" height="96" rx="16" fill="#8ecfc0" stroke="#4a382c" stroke-width="4.4"/>' +
-      '<path d="M112 46V118" stroke="#ffffff" stroke-width="4" stroke-linecap="round" stroke-opacity="0.65"/>' +
-      '<rect x="103" y="88" width="34" height="11" rx="3" fill="#f5b855" stroke="#4a382c" stroke-width="3.8"/>' +
-      '<circle cx="120" cy="40" r="6" fill="#ffd88a" stroke="#4a382c" stroke-width="3"/>' +
+      '<g transform="rotate(-12 120 120)">' +
+      // 半透暖奶白和纸底色
+      `<path d="${PLAID_TAPE_D}" fill="#fff6e8"/>` +
+      '<g clip-path="url(#cp-plaid)">' +
+      // 横向杏桃编织宽条纹
+      '<rect x="24" y="89" width="192" height="15" fill="#ffd8b8"/>' +
+      '<rect x="24" y="113" width="192" height="15" fill="#ffd8b8"/>' +
+      '<rect x="24" y="137" width="192" height="15" fill="#ffd8b8"/>' +
+      // 纵向暖橘和纸宽条纹
+      '<rect x="44" y="76" width="16" height="88" fill="#f2ad85" fill-opacity="0.72"/>' +
+      '<rect x="76" y="76" width="16" height="88" fill="#f2ad85" fill-opacity="0.72"/>' +
+      '<rect x="108" y="76" width="16" height="88" fill="#f2ad85" fill-opacity="0.72"/>' +
+      '<rect x="140" y="76" width="16" height="88" fill="#f2ad85" fill-opacity="0.72"/>' +
+      '<rect x="172" y="76" width="16" height="88" fill="#f2ad85" fill-opacity="0.72"/>' +
+      // 格纹交叠深暖陶土色方块（真实梭织正片叠底感）
+      '<g fill="#e58f6b">' +
+      '<rect x="44" y="89" width="16" height="15"/><rect x="76" y="89" width="16" height="15"/><rect x="108" y="89" width="16" height="15"/><rect x="140" y="89" width="16" height="15"/><rect x="172" y="89" width="16" height="15"/>' +
+      '<rect x="44" y="113" width="16" height="15"/><rect x="76" y="113" width="16" height="15"/><rect x="108" y="113" width="16" height="15"/><rect x="140" y="113" width="16" height="15"/><rect x="172" y="113" width="16" height="15"/>' +
+      '<rect x="44" y="137" width="16" height="15"/><rect x="76" y="137" width="16" height="15"/><rect x="108" y="137" width="16" height="15"/><rect x="140" y="137" width="16" height="15"/><rect x="172" y="137" width="16" height="15"/>' +
       '</g>' +
-      `<path d="${starPath(68, 72, 10)}" fill="#ffd88a" stroke="#4a382c" stroke-width="3" stroke-linejoin="round"/>`,
+      // 细腻织物经纬虚线纹理
+      '<path d="M28 96.5H212M28 120.5H212M28 144.5H212M68 80V160M100 80V160M132 80V160M164 80V160M196 80V160" stroke="#c96e4b" stroke-width="1.3" stroke-dasharray="3 3" stroke-opacity="0.55"/>' +
+      // 和纸半透明柔光斜带 + 撕边浅纤维边
+      '<path d="M74 78L102 78L76 162L48 162Z" fill="#ffffff" fill-opacity="0.34"/>' +
+      '<path d="M150 78L164 78L138 162L124 162Z" fill="#ffffff" fill-opacity="0.22"/>' +
+      '<rect x="26" y="80" width="11" height="80" fill="#fffdf8" fill-opacity="0.38"/>' +
+      '<rect x="203" y="80" width="11" height="80" fill="#fffdf8" fill-opacity="0.38"/>' +
+      '</g>' +
+      // 模切胶带墨线外框
+      `<path d="${PLAID_TAPE_D}" stroke="#4a382c" stroke-width="3.8" stroke-linejoin="round"/>` +
+      '</g>',
   },
 
-  // 21. 星星胶带卷 (stationery)
+  // 2. 薄荷波点胶带
   {
-    slug: 'washi-tape',
-    label: '星星胶带卷',
+    slug: 'polka-tape',
+    label: '薄荷波点胶带',
     category: 'stationery',
-    defaultComment: '撕下一小段印着星星的和纸胶带，把喜欢的小碎片妥帖贴好。',
-    sil:
-      '<g transform="translate(-6 4)">' +
-      '<g transform="rotate(-12 104 82)"><rect x="66" y="60" width="76" height="42" rx="12"/></g>' +
-      '<ellipse cx="114" cy="120" rx="56" ry="25"/>' +
-      '<path d="M58 120H170V158C170 174 145 186 114 186C83 186 58 174 58 158Z"/>' +
-      '<path d="M134 148L190 157L184 192L122 182Z"/>' +
-      '</g>',
+    decoGroup: 'tape',
+    decoHint: '贴在照片上方或手账页留白处，添一抹清爽薄荷手账感',
+    defaultSize: 124,
+    defs: `<clipPath id="cp-polka"><path d="${POLKA_TAPE_D}"/></clipPath>`,
+    sil: `<g transform="rotate(10 120 120)"><path d="${POLKA_TAPE_D}"/></g>`,
     art:
-      '<g transform="translate(-6 4)">' +
-      // 上方叠放的薄荷波点迷你和纸胶带卷
-      '<g transform="rotate(-12 104 82)">' +
-      '<rect x="68" y="62" width="72" height="38" rx="11" fill="#8ecfc0" stroke="#4a382c" stroke-width="4.2"/>' +
-      '<ellipse cx="104" cy="68" rx="22" ry="6" fill="#d9b384" stroke="#4a382c" stroke-width="3.2"/>' +
-      '<circle cx="84" cy="86" r="3.2" fill="#fffdf8"/><circle cx="104" cy="88" r="3.2" fill="#ffd88a"/><circle cx="124" cy="85" r="3.2" fill="#fffdf8"/>' +
+      '<g transform="rotate(10 120 120)">' +
+      `<path d="${POLKA_TAPE_D}" fill="#8ecfc0"/>` +
+      '<g clip-path="url(#cp-polka)">' +
+      // 柔和海盐薄荷渐变底色层次
+      '<path d="M26 128C78 122 158 134 214 124V162H26Z" fill="#71b8a7" fill-opacity="0.45"/>' +
+      // 上下精致缝线压边
+      '<path d="M30 92H210M30 148H210" stroke="#fffdf8" stroke-width="1.8" stroke-dasharray="4.5 4" stroke-opacity="0.72"/>' +
+      // 错落奶油白与浅金波点（含边缘自然裁切半圆波点）
+      '<g fill="#fffdf8">' +
+      '<circle cx="52" cy="102" r="6.8"/><circle cx="88" cy="100" r="6.5"/><circle cx="124" cy="103" r="6.8"/><circle cx="160" cy="100" r="6.5"/><circle cx="194" cy="103" r="6.5"/>' +
+      '<circle cx="38" cy="121" r="6.2"/><circle cx="106" cy="120" r="7"/><circle cx="177" cy="121" r="6.8"/>' +
+      '<circle cx="55" cy="139" r="6.6"/><circle cx="91" cy="141" r="6.4"/><circle cx="127" cy="138" r="6.8"/><circle cx="162" cy="141" r="6.5"/><circle cx="196" cy="138" r="6.2"/>' +
+      '<circle cx="70" cy="85" r="5.5"/><circle cx="142" cy="85" r="5.5"/><circle cx="72" cy="155" r="5.5"/><circle cx="145" cy="155" r="5.5"/>' +
       '</g>' +
-      // 拉出的一截锯齿边和纸胶带
-      '<path d="M132 148L190 157L184 166L189 175L183 183L187 192L122 182Z" fill="#c3aee8" stroke="#4a382c" stroke-width="4.2" stroke-linejoin="round"/>' +
-      `<path d="${starPath(162, 171, 6.8)}" fill="#ffd88a"/>` +
-      '<circle cx="145" cy="167" r="3" fill="#fffdf8"/><circle cx="175" cy="181" r="2.6" fill="#ffd88a"/>' +
-      // 主卷薰衣草紫星空胶带柱体
-      '<path d="M58 120H170V157C170 173 145 185 114 185C83 185 58 173 58 157Z" fill="#b49be0" stroke="#4a382c" stroke-width="4.5" stroke-linejoin="round"/>' +
-      `<path d="${starPath(84, 157, 8)}" fill="#ffd88a"/>` +
-      `<path d="${starPath(122, 163, 7)}" fill="#fffdf8"/>` +
-      '<circle cx="103" cy="167" r="3" fill="#ffd88a"/><circle cx="147" cy="155" r="3.2" fill="#ffd88a"/>' +
-      // 胶带顶面与牛皮纸卷芯
-      '<ellipse cx="114" cy="120" rx="56" ry="24" fill="#f7efe2" stroke="#4a382c" stroke-width="4.5"/>' +
-      '<ellipse cx="114" cy="120" rx="46" ry="18.5" fill="none" stroke="#dccab2" stroke-width="2.4"/>' +
-      '<ellipse cx="114" cy="120" rx="29" ry="11.5" fill="#d9b384" stroke="#4a382c" stroke-width="4"/>' +
-      '<path d="M91 122C99 116 129 116 137 122" stroke="#b98e5c" stroke-width="3" stroke-linecap="round"/>' +
-      '</g>',
-  },
-
-  // 22. 复古拍立得 (digital)
-  {
-    slug: 'retro-camera',
-    label: '复古拍立得',
-    category: 'digital',
-    defaultComment: '咔嚓按下快门等画面慢慢显影，把今天闪光的瞬间存成底片。',
-    sil:
-      '<rect x="64" y="42" width="28" height="14" rx="5"/>' +
-      '<rect x="48" y="50" width="144" height="114" rx="24"/>' +
-      '<rect x="76" y="148" width="88" height="52" rx="6"/>',
-    art:
-      // 顶部快门小按钮
-      '<rect x="66" y="41" width="24" height="14" rx="5" fill="#e56f5e" stroke="#4a382c" stroke-width="4"/>' +
-      // 奶油白相机机身 + 底部深咖吐片底座
-      '<rect x="48" y="50" width="144" height="114" rx="24" fill="#fff8ec" stroke="#4a382c" stroke-width="4.5"/>' +
-      '<path d="M48 134H192V140C192 153.2 181.2 164 168 164H72C58.8 164 48 153.2 48 140Z" fill="#6b5142" stroke="#4a382c" stroke-width="4.5" stroke-linejoin="round"/>' +
-      // 复古三色彩虹条纹
-      '<rect x="114" y="52" width="8" height="80" fill="#e58f6b"/>' +
-      '<rect x="122" y="52" width="8" height="80" fill="#f5b855"/>' +
-      '<rect x="130" y="52" width="8" height="80" fill="#8ecfc0"/>' +
-      // 取景窗与闪光灯
-      '<rect x="64" y="64" width="24" height="18" rx="5" fill="#8fbce6" stroke="#4a382c" stroke-width="3.6"/>' +
-      '<circle cx="166" cy="73" r="8" fill="#ffd88a" stroke="#4a382c" stroke-width="3.5"/>' +
-      // 中央大圆镜头
-      '<circle cx="120" cy="100" r="30" fill="#e58f6b" stroke="#4a382c" stroke-width="4.4"/>' +
-      '<circle cx="120" cy="100" r="21" fill="#4a382c"/>' +
-      '<circle cx="120" cy="100" r="13" fill="#6789a8"/>' +
-      '<circle cx="114" cy="94" r="5" fill="#ffffff" fill-opacity="0.85"/>' +
-      '<circle cx="126" cy="106" r="2.5" fill="#ffffff" fill-opacity="0.6"/>' +
-      // 吐片槽与正在吐出的白边相纸
-      '<path d="M68 148H172" stroke="#36261d" stroke-width="6" stroke-linecap="round"/>' +
-      '<rect x="78" y="149" width="84" height="51" rx="5" fill="#fffdf8" stroke="#4a382c" stroke-width="4.2"/>' +
-      '<rect x="86" y="154" width="68" height="32" rx="3" fill="#dceef2"/>' +
-      '<circle cx="138" cy="164" r="5.5" fill="#ffd88a"/>' +
-      '<path d="M86 186L106 168L124 182L138 172L154 186Z" fill="#8ecfc0"/>',
-  },
-
-  // 23. 摊开的手账本 (book)
-  {
-    slug: 'open-journal',
-    label: '摊开的手账本',
-    category: 'book',
-    defaultComment: '摊开手账本贴满今日小确幸，每一页都是独属于自己的宇宙。',
-    sil:
-      '<rect x="38" y="64" width="164" height="114" rx="14"/>' +
-      '<path d="M114 174H130L134 202L122 194L110 202Z"/>' +
-      '<g transform="rotate(24 186 68)"><rect x="178" y="42" width="14" height="56" rx="6"/></g>',
-    art:
-      // 珊瑚色书签丝带
-      '<path d="M115 172H129L133 201L122 193L111 201Z" fill="#e56f64" stroke="#4a382c" stroke-width="3.8" stroke-linejoin="round"/>' +
-      // 陶土棕硬壳封皮底板
-      '<rect x="38" y="66" width="164" height="112" rx="13" fill="#e58f6b" stroke="#4a382c" stroke-width="4.5"/>' +
-      // 左右微拱的奶油内页
-      '<path d="M46 70C70 65 98 67 120 74V169C98 162 70 160 46 165Z" fill="#fffdf8" stroke="#4a382c" stroke-width="4" stroke-linejoin="round"/>' +
-      '<path d="M194 70C170 65 142 67 120 74V169C142 162 170 160 194 165Z" fill="#fffaf0" stroke="#4a382c" stroke-width="4" stroke-linejoin="round"/>' +
-      // 左页：小拍立得照片 + 薄荷胶带 + 字迹
-      '<g transform="rotate(-6 82 108)">' +
-      '<rect x="62" y="86" width="40" height="44" rx="4" fill="#ffe8d6" stroke="#4a382c" stroke-width="3"/>' +
-      '<circle cx="82" cy="104" r="9" fill="#f5b855"/>' +
-      '<rect x="72" y="80" width="20" height="8" rx="2" fill="#8ecfc0"/>' +
+      // 点缀两颗暖奶油黄波点提亮呼吸感
+      '<circle cx="71" cy="120" r="6.8" fill="#ffe9ad"/>' +
+      '<circle cx="142" cy="120" r="6.8" fill="#ffe9ad"/>' +
+      // 和纸斜向光泽带与微翘折痕高光
+      '<path d="M84 80L114 80L90 160L60 160Z" fill="#ffffff" fill-opacity="0.28"/>' +
+      '<path d="M168 84L154 156" stroke="#ffffff" stroke-width="3" stroke-opacity="0.35"/>' +
+      '<rect x="26" y="80" width="10" height="80" fill="#fffdf8" fill-opacity="0.32"/>' +
+      '<rect x="204" y="80" width="10" height="80" fill="#fffdf8" fill-opacity="0.32"/>' +
       '</g>' +
-      '<path d="M60 144H104M60 153H92" stroke="#9a8674" stroke-width="3.2" stroke-linecap="round"/>' +
-      // 右页：手写横线、心情贴纸与小星星
-      '<circle cx="142" cy="92" r="8" fill="#ffd88a" stroke="#4a382c" stroke-width="2.8"/>' +
-      '<path d="M156 92H180M134 112H180M134 126H176M134 140H164" stroke="#8a7462" stroke-width="3.2" stroke-linecap="round"/>' +
-      '<rect x="158" y="144" width="24" height="10" rx="3" transform="rotate(-8 158 144)" fill="#f6b8ae"/>' +
-      // 右上角搭着的小铅笔
-      '<g transform="rotate(24 186 68)">' +
-      '<rect x="179" y="44" width="12" height="44" rx="3" fill="#ffd88a" stroke="#4a382c" stroke-width="3.6"/>' +
-      '<rect x="179" y="40" width="12" height="9" rx="3" fill="#f69e96" stroke="#4a382c" stroke-width="3.4"/>' +
-      '<path d="M179 88H191L185 100Z" fill="#f5cfa0" stroke="#4a382c" stroke-width="3.4" stroke-linejoin="round"/>' +
+      `<path d="${POLKA_TAPE_D}" stroke="#4a382c" stroke-width="3.8" stroke-linejoin="round"/>` +
       '</g>',
   },
 
-  // 24. 香薰蜡烛 (home)
+  // 3. 撕边牛皮纸条
   {
-    slug: 'scented-candle',
-    label: '香薰蜡烛',
-    category: 'home',
-    defaultComment: '点亮一盏暖融融的香薰蜡烛，卸下疲惫把夜晚调成柔和模式。',
+    slug: 'kraft-scrap',
+    label: '撕边牛皮纸条',
+    category: 'stationery',
+    decoGroup: 'tape',
+    decoHint: '垫在主角贴纸或文字底下打底，轻松叠出复古纸张层次',
+    defaultSize: 132,
     sil:
-      '<path d="M120 38C104 58 104 78 120 86C136 78 136 58 120 38Z"/>' +
-      '<ellipse cx="120" cy="96" rx="48" ry="14"/>' +
-      '<path d="M72 96H168V180C168 192 156 200 120 200C84 200 72 192 72 180Z"/>' +
-      `<path d="${starPath(64, 62, 9)}"/>` +
-      `<path d="${starPath(176, 56, 8)}"/>`,
+      '<g transform="rotate(4 120 120)"><rect x="44" y="56" width="154" height="110" rx="6"/></g>' +
+      '<g transform="rotate(-4 120 122)">' +
+      '<path d="M36 68H198C201 68 203 70 203 73L201 154L192 159L181 155L169 163L156 158L143 166L128 161L114 169L99 163L84 171L70 165L55 172L42 166L34 160Z"/>' +
+      '</g>',
     art:
-      // 柔和烛光光晕与温暖双层火苗
-      '<circle cx="120" cy="64" r="24" fill="#ffe9ad" fill-opacity="0.65"/>' +
-      '<path d="M120 38C105 57 106 77 120 84C134 77 135 57 120 38Z" fill="#ffd88a" stroke="#4a382c" stroke-width="4" stroke-linejoin="round"/>' +
-      '<path d="M120 52C113 63 114 75 120 80C126 75 127 63 120 52Z" fill="#e58f6b"/>' +
-      // 琥珀磨砂香薰玻璃杯身
-      '<path d="M72 96H168V179C168 191 155 199 120 199C85 199 72 191 72 179Z" fill="#f3c585"/>' +
-      // 杯内奶白大豆蜡层
-      '<path d="M76 112H164V177C164 186 152 192 120 192C88 192 76 186 76 177Z" fill="#fff6e6"/>' +
-      '<ellipse cx="120" cy="112" rx="44" ry="10" fill="#ffecce" stroke="#e5c89e" stroke-width="2.5"/>' +
-      // 棉烛芯
-      '<path d="M120 84V111" stroke="#4a382c" stroke-width="4.2" stroke-linecap="round"/>' +
-      // 复古植物标本贴标
-      '<rect x="88" y="130" width="64" height="44" rx="6" fill="#fffdf8" stroke="#4a382c" stroke-width="3.6"/>' +
-      '<rect x="93" y="135" width="54" height="34" rx="3" fill="none" stroke="#e58f6b" stroke-width="2"/>' +
-      '<path d="M120 162V143M120 155L111 148M120 151L129 144" stroke="#6ab596" stroke-width="3.2" stroke-linecap="round"/>' +
-      // 玻璃杯口与高光
-      '<path d="M83 108V180" stroke="#ffffff" stroke-width="4.5" stroke-linecap="round" stroke-opacity="0.72"/>' +
-      '<path d="M72 96H168V179C168 191 155 199 120 199C85 199 72 191 72 179Z" stroke="#4a382c" stroke-width="4.5" stroke-linejoin="round"/>' +
-      '<ellipse cx="120" cy="96" rx="48" ry="12" fill="#fffaf0" fill-opacity="0.78" stroke="#4a382c" stroke-width="4.4"/>' +
-      `<path d="${starPath(64, 62, 9)}" fill="#ffd88a" stroke="#4a382c" stroke-width="2.8" stroke-linejoin="round"/>` +
-      `<path d="${starPath(176, 56, 8)}" fill="#ffd88a" stroke="#4a382c" stroke-width="2.6" stroke-linejoin="round"/>`,
+      // 底层叠放的燕麦奶油方格便签纸
+      '<g transform="rotate(4 120 120)">' +
+      '<rect x="44" y="56" width="154" height="110" rx="6" fill="#f5ead9" stroke="#4a382c" stroke-width="3.6"/>' +
+      '<path d="M56 74H188M56 92H188M56 110H188M56 128H188M56 146H188M74 64V158M98 64V158M122 64V158M146 64V158M170 64V158" stroke="#dccab2" stroke-width="1.4"/>' +
+      '</g>' +
+      // 上层手撕毛边牛皮纸条
+      '<g transform="rotate(-4 120 122)">' +
+      // 纸张撕裂处露出的浅色原木纸浆毛边层（底边真实手撕白芯层次）
+      '<path d="M34 152L201 146L202 157L191 163L180 159L168 168L155 162L142 171L127 165L113 174L98 168L83 176L69 169L54 177L40 170L33 162Z" fill="#f7efe2" stroke="#4a382c" stroke-width="3.5" stroke-linejoin="round"/>' +
+      // 温暖牛皮纸主体
+      '<path d="M36 68H198C201 68 203 70 203 73L201 150L190 155L179 151L167 159L154 154L141 162L126 157L112 164L97 159L82 166L68 160L54 167L41 161L34 155L34 70C34 69 35 68 36 68Z" fill="#dcc3a1"/>' +
+      // 牛皮纸右下暖棕暗部肌理与细小纤维斑点
+      '<path d="M138 70H201L201 150L190 155L179 151L167 159L154 154L141 162L126 157C144 134 152 104 138 70Z" fill="#cfb089" fill-opacity="0.45"/>' +
+      '<circle cx="62" cy="142" r="1.4" fill="#9e7b56" fill-opacity="0.5"/><circle cx="176" cy="96" r="1.5" fill="#9e7b56" fill-opacity="0.5"/><circle cx="152" cy="138" r="1.3" fill="#9e7b56" fill-opacity="0.5"/>' +
+      // 复古账本竖向红棕边线 + 横向点阵书写线
+      '<line x1="60" y1="74" x2="60" y2="156" stroke="#d97559" stroke-width="2" stroke-opacity="0.62"/>' +
+      '<line x1="70" y1="96" x2="186" y2="96" stroke="#8c6d4e" stroke-width="1.8" stroke-dasharray="2.5 5.5" stroke-linecap="round" stroke-opacity="0.58"/>' +
+      '<line x1="70" y1="116" x2="186" y2="116" stroke="#8c6d4e" stroke-width="1.8" stroke-dasharray="2.5 5.5" stroke-linecap="round" stroke-opacity="0.58"/>' +
+      '<line x1="70" y1="136" x2="174" y2="136" stroke="#8c6d4e" stroke-width="1.8" stroke-dasharray="2.5 5.5" stroke-linecap="round" stroke-opacity="0.58"/>' +
+      // 顶部精致缝纫机车线（奶油棉线针脚 + 暖橘十字手缝结）
+      '<line x1="46" y1="79" x2="156" y2="79" stroke="#4a382c" stroke-width="4.2" stroke-dasharray="7 6" stroke-linecap="round"/>' +
+      '<line x1="46" y1="79" x2="156" y2="79" stroke="#fffdf8" stroke-width="2.2" stroke-dasharray="7 6" stroke-linecap="round"/>' +
+      '<path d="M168 74L178 84M178 74L168 84" stroke="#d96b59" stroke-width="3.2" stroke-linecap="round"/>' +
+      // 牛皮纸主轮廓墨线
+      '<path d="M36 68H198C201 68 203 70 203 73L201 150L190 155L179 151L167 159L154 154L141 162L126 157L112 164L97 159L82 166L68 160L54 167L41 161L34 155L34 70C34 69 35 68 36 68Z" stroke="#4a382c" stroke-width="3.8" stroke-linejoin="round"/>' +
+      '</g>',
+  },
+
+  // ==================== 2. clip (夹子票根) ====================
+  // 4. 黄铜回形针
+  {
+    slug: 'brass-clip',
+    label: '黄铜回形针',
+    category: 'stationery',
+    decoGroup: 'clip',
+    decoHint: '别在拍立得照片或便签纸上沿，像把今日记忆轻轻夹进本子',
+    defaultSize: 92,
+    sil:
+      '<g transform="rotate(-18 120 120)">' +
+      '<rect x="78" y="38" width="84" height="164" rx="42"/>' +
+      '</g>' +
+      `<path d="${sparklePath(165, 64, 10, 12)}"/>`,
+    art:
+      '<g transform="rotate(-18 120 120)">' +
+      // 模切奶油纸底微阴影衬底，让双环黄铜金属丝立体浮起
+      '<rect x="82" y="42" width="76" height="156" rx="38" fill="#f9f0e1"/>' +
+      // 柔和纸面投影线
+      '<path d="M136 150V90C136 77 129 69 120 69C111 69 104 77 104 90V166C104 182 113 192 126 192C140 192 152 181 152 164V86C152 60 138 44 118 44C98 44 86 60 86 86V154" stroke="#e4d3bc" stroke-width="12.5" stroke-linecap="round" stroke-linejoin="round" transform="translate(3 3.5)"/>' +
+      // 经典双环复古黄铜回形针：1) 浓咖墨线外包边
+      '<path d="M136 150V90C136 77 129 69 120 69C111 69 104 77 104 90V166C104 182 113 192 126 192C140 192 152 181 152 164V86C152 60 138 44 118 44C98 44 86 60 86 86V154" stroke="#4a382c" stroke-width="14.2" stroke-linecap="round" stroke-linejoin="round"/>' +
+      // 2) 古铜暗金立体底色
+      '<path d="M136 150V90C136 77 129 69 120 69C111 69 104 77 104 90V166C104 182 113 192 126 192C140 192 152 181 152 164V86C152 60 138 44 118 44C98 44 86 60 86 86V154" stroke="#d9932e" stroke-width="7.6" stroke-linecap="round" stroke-linejoin="round"/>' +
+      // 3) 暖亮黄铜主体色 (#f5b855)
+      '<path d="M136 150V90C136 77 129 69 120 69C111 69 104 77 104 90V166C104 182 113 192 126 192C140 192 152 181 152 164V86C152 60 138 44 118 44C98 44 86 60 86 86V154" stroke="#f5b855" stroke-width="5.6" stroke-linecap="round" stroke-linejoin="round"/>' +
+      // 4) 金属高光反射丝 (#ffd88a / #ffe7a3)
+      '<path d="M98 52C106 45 118 43 130 47M86 92V136M104 94V148M113 71C118 68 125 69 129 73M152 92V138" stroke="#ffe7a3" stroke-width="2.2" stroke-linecap="round"/>' +
+      '</g>' +
+      // 右上连体模切金属光泽小星芒
+      `<path d="${sparklePath(165, 64, 10, 12)}" fill="#ffd88a" stroke="#4a382c" stroke-width="2.8" stroke-linejoin="round"/>`,
+  },
+
+  // 5. 迷你原木夹
+  {
+    slug: 'wood-peg',
+    label: '迷你原木夹',
+    category: 'stationery',
+    decoGroup: 'clip',
+    decoHint: '夹在实拍小物贴纸顶端，营造像照片绳一样的温暖收纳感',
+    defaultSize: 96,
+    sil:
+      '<g transform="rotate(14 120 120)">' +
+      '<path d="M88 38H146L154 198H96Z"/>' +
+      '<circle cx="116" cy="118" r="22"/>' +
+      '</g>',
+    art:
+      '<g transform="rotate(14 120 120)">' +
+      // 后侧夹腿（深暖胡桃原木色 #c89662，展现双腿张合夹口与立体厚度）
+      '<path d="M114 42H142C145 42 147 44 147 47L151 192C151 195 149 197 146 197H126L121 178L125 166L120 156V46Z" fill="#c89662" stroke="#4a382c" stroke-width="4" stroke-linejoin="round"/>' +
+      // 后侧夹腿内侧暗面
+      '<path d="M120 118L136 118L134 166L121 178Z" fill="#ab7846"/>' +
+      // 前侧主夹腿（温暖自然榉木色 #e3b786 + 斜切按压尾端 + 半圆弹簧槽 + 咬合齿口）
+      '<path d="M90 40H122C125 40 127 42 127 45V105C120 106 115 111 115 118C115 125 120 130 127 131V162L121 169L126 177L123 197H100C97 197 95 195 95 192L88 45C88 42 89 40 90 40Z" fill="#e3b786"/>' +
+      // 木夹左侧受光亮边斜面与顶部倒角面
+      '<path d="M90 42H101L106 195H97L90 45Z" fill="#f3d2a8"/>' +
+      '<path d="M90 40H125V54H89Z" fill="#edd0a6" fill-opacity="0.65"/>' +
+      // 自然流畅木纹肌理线
+      '<path d="M104 56C107 82 103 106 106 136M114 62C117 78 114 92 116 102M112 142C115 158 113 174 115 188" stroke="#be8a54" stroke-width="2.2" stroke-linecap="round" stroke-opacity="0.72"/>' +
+      '<ellipse cx="109" cy="156" rx="3" ry="6.5" stroke="#be8a54" stroke-width="1.8" stroke-opacity="0.6"/>' +
+      // 前侧主夹腿墨线轮廓
+      '<path d="M90 40H122C125 40 127 42 127 45V105C120 106 115 111 115 118C115 125 120 130 127 131V162L121 169L126 177L123 197H100C97 197 95 195 95 192L88 45C88 42 89 40 90 40Z" stroke="#4a382c" stroke-width="4.2" stroke-linejoin="round"/>' +
+      // 金属扭簧上下扣臂（卡进木夹凹槽）
+      '<path d="M118 112L91 88H102M118 124L93 148H104" stroke="#4a382c" stroke-width="6.8" stroke-linecap="round" stroke-linejoin="round"/>' +
+      '<path d="M118 112L91 88H102M118 124L93 148H104" stroke="#d9e0e6" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>' +
+      // 中央双圈金属弹簧线圈（银白高光 + 冷灰立体层次）
+      '<circle cx="121" cy="118" r="13.5" fill="#fffdf8" stroke="#4a382c" stroke-width="4"/>' +
+      '<circle cx="121" cy="118" r="9.2" fill="#c9d3dc" stroke="#4a382c" stroke-width="3.2"/>' +
+      '<circle cx="121" cy="118" r="4.8" fill="#ab7846" stroke="#4a382c" stroke-width="2.6"/>' +
+      '<path d="M113 111A10.5 10.5 0 0 1 128 110" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/>' +
+      '</g>',
+  },
+
+  // 6. 复古齿孔票根
+  {
+    slug: 'retro-ticket',
+    label: '复古齿孔票根',
+    category: 'stationery',
+    decoGroup: 'clip',
+    decoHint: '叠放在咖啡甜点或出游照片旁，替今天留下一张纪念票根',
+    defaultSize: 124,
+    defs: `<clipPath id="cp-ticket"><path d="${TICKET_D}"/></clipPath>`,
+    sil: `<g transform="rotate(-8 120 120)"><path d="${TICKET_D}"/></g>`,
+    art:
+      '<g transform="rotate(-8 120 120)">' +
+      // 杏粉底色票身 + 副券双拼暖珊瑚底色
+      `<path d="${TICKET_D}" fill="#ffe5d4"/>` +
+      '<g clip-path="url(#cp-ticket)">' +
+      '<rect x="158" y="64" width="58" height="112" fill="#fbd0ba"/>' +
+      // 票面左侧奶白内芯卡框
+      '<rect x="44" y="80" width="102" height="80" rx="5" fill="#fffaf2"/>' +
+      '</g>' +
+      // 复古双层内框线（外粗暖赤陶 + 内细柔粉棕）
+      '<rect x="44" y="80" width="102" height="80" rx="5" stroke="#d97559" stroke-width="2.4"/>' +
+      '<rect x="49" y="85" width="92" height="70" rx="3" stroke="#e5a58d" stroke-width="1.3"/>' +
+      // 副券竖向齿孔撕断虚线
+      '<line x1="158" y1="76" x2="158" y2="164" stroke="#4a382c" stroke-width="2.4" stroke-dasharray="4.5 4.5" stroke-linecap="round"/>' +
+      // 主券顶部复古装饰短横与菱形星点
+      '<line x1="60" y1="95" x2="84" y2="95" stroke="#d97559" stroke-width="2.2" stroke-linecap="round"/>' +
+      '<path d="M95 91L99 95L95 99L91 95Z" fill="#e58f6b"/>' +
+      '<line x1="106" y1="95" x2="130" y2="95" stroke="#d97559" stroke-width="2.2" stroke-linecap="round"/>' +
+      // 纯矢量几何数字 "0527"（零 <text> 字体标签，导出 100% 稳定清晰！）
+      '<g stroke="#4a382c" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">' +
+      // 0
+      '<rect x="58" y="106" width="13" height="24" rx="6.5"/>' +
+      // 5
+      '<path d="M92 106H80V116.5H87.5C91.5 116.5 93.5 119 93.5 123.2C93.5 127.5 90.5 130 86 130H79.5"/>' +
+      // 2
+      '<path d="M101.5 111.5C101.5 106.5 114 105.5 114 112C114 117.5 101.5 122.5 101.5 130H114.5"/>' +
+      // 7
+      '<path d="M122 106H135L126.5 130"/>' +
+      '</g>' +
+      // 主券底部几何条码序列装饰线
+      '<path d="M60 142H78M84 142H92M98 142H118M124 142H132" stroke="#c96f58" stroke-width="2.6" stroke-linecap="round"/>' +
+      '<path d="M66 148H124" stroke="#e5a58d" stroke-width="1.6" stroke-linecap="round"/>' +
+      // 右侧副券：检票五角星打孔章 + 几何竖条纹码
+      `<path d="${fiveStarPath(182, 102, 13.5, 6)}" fill="#fffdf8" stroke="#4a382c" stroke-width="2.8" stroke-linejoin="round"/>` +
+      '<path d="M170 128V148M175 128V144M180 128V148M186 128V148M191 128V142M195 128V148" stroke="#4a382c" stroke-width="2.2" stroke-linecap="round"/>' +
+      // 票根整体外轮廓墨线
+      `<path d="${TICKET_D}" stroke="#4a382c" stroke-width="3.9" stroke-linejoin="round"/>` +
+      '</g>',
+  },
+
+  // ==================== 3. stamp (印章火漆) ====================
+  // 7. 火漆蜡封章
+  {
+    slug: 'wax-seal',
+    label: '火漆蜡封章',
+    category: 'stationery',
+    decoGroup: 'stamp',
+    decoHint: '盖在纸条交界处或照片右下角，给这一页盖上郑重的火漆印',
+    defaultSize: 102,
+    sil:
+      '<path d="M120 42C139 40 156 50 171 61C186 72 199 91 198 113C197 134 191 153 178 170C165 187 144 199 121 198C98 197 79 189 63 173C47 157 40 137 42 115C44 93 53 74 69 60C85 46 101 44 120 42Z"/>',
+    art:
+      // 熔融玫瑰赤陶火漆外缘不规则蜡池底座 (#d96b59)
+      '<path d="M120 42C139 40 156 50 171 61C186 72 199 91 198 113C197 134 191 153 178 170C165 187 144 199 121 198C98 197 79 189 63 173C47 157 40 137 42 115C44 93 53 74 69 60C85 46 101 44 120 42Z" fill="#d96b59"/>' +
+      // 右下蜡池厚边体积暗部
+      '<path d="M175 66C191 80 199 98 198 116C197 137 190 155 177 171C164 187 143 198 120 198C101 198 85 192 71 180C94 190 124 188 148 173C173 157 186 128 183 96C182 84 179 74 175 66Z" fill="#b84b3b" fill-opacity="0.62"/>' +
+      // 左上熔蜡饱满圆润高光弧 (#f09383 / #ffd7cd)
+      '<path d="M56 104C59 83 72 67 90 57C104 50 118 49 133 51" stroke="#f09383" stroke-width="7.5" stroke-linecap="round"/>' +
+      '<path d="M64 94C69 78 81 65 97 58" stroke="#ffd7cd" stroke-width="3.5" stroke-linecap="round"/>' +
+      '<circle cx="55" cy="118" r="3.5" fill="#f09383"/>' +
+      // 火漆外轮廓墨线
+      '<path d="M120 42C139 40 156 50 171 61C186 72 199 91 198 113C197 134 191 153 178 170C165 187 144 199 121 198C98 197 79 189 63 173C47 157 40 137 42 115C44 93 53 74 69 60C85 46 101 44 120 42Z" stroke="#4a382c" stroke-width="4.3" stroke-linejoin="round"/>' +
+      // 压印凸起内环脊与下凹章心底盘
+      '<circle cx="120" cy="120" r="56" fill="#f09383" stroke="#4a382c" stroke-width="3.6"/>' +
+      '<circle cx="120" cy="120" r="48" fill="#c25444" stroke="#9e3d2f" stroke-width="2.4"/>' +
+      '<path d="M154 86A48 48 0 0 1 86 154" stroke="#f09383" stroke-width="2.6" stroke-linecap="round" stroke-opacity="0.7"/>' +
+      // 浮雕章心图案：底部双侧橄榄枝叶片 + 中央饱满爱心 + 顶部小星芒（带暗红立体投影与珊瑚粉高光）
+      '<g transform="translate(2 2.5)" opacity="0.55">' +
+      '<path d="M120 152C95 148 83 130 85 108M120 152C145 148 157 130 155 108" stroke="#7d291e" stroke-width="3.6" stroke-linecap="round"/>' +
+      '<path d="M120 107C114 97 99 98 99 110C99 122 120 134 120 134C120 134 141 122 141 110C141 98 126 97 120 107Z" fill="#7d291e"/>' +
+      '</g>' +
+      // 浮雕草木枝叶
+      '<path d="M120 151C97 147 85 131 87 110M120 151C143 147 155 131 153 110" stroke="#ffd2c6" stroke-width="3.2" stroke-linecap="round"/>' +
+      '<ellipse cx="89" cy="128" rx="7.5" ry="4" transform="rotate(32 89 128)" fill="#f09383" stroke="#ffd2c6" stroke-width="1.5"/>' +
+      '<ellipse cx="97" cy="141" rx="7.5" ry="4" transform="rotate(20 97 141)" fill="#f09383" stroke="#ffd2c6" stroke-width="1.5"/>' +
+      '<ellipse cx="151" cy="128" rx="7.5" ry="4" transform="rotate(-32 151 128)" fill="#f09383" stroke="#ffd2c6" stroke-width="1.5"/>' +
+      '<ellipse cx="143" cy="141" rx="7.5" ry="4" transform="rotate(-20 143 141)" fill="#f09383" stroke="#ffd2c6" stroke-width="1.5"/>' +
+      // 浮雕饱满爱心与四芒星
+      '<path d="M120 106C114 96 99 97 99 109C99 121 120 133 120 133C120 133 141 121 141 109C141 97 126 96 120 106Z" fill="#f5a394" stroke="#4a382c" stroke-width="3" stroke-linejoin="round"/>' +
+      '<path d="M106 105C108 102 112 102 114 105" stroke="#fff2ee" stroke-width="2.4" stroke-linecap="round"/>' +
+      `<path d="${sparklePath(120, 86, 8, 9)}" fill="#ffd7cd" stroke="#4a382c" stroke-width="2.2" stroke-linejoin="round"/>`,
+  },
+
+  // 8. 波浪邮戳贴
+  {
+    slug: 'postmark',
+    label: '波浪邮戳贴',
+    category: 'stationery',
+    decoGroup: 'stamp',
+    decoHint: '轻轻压在照片边缘与空白处之间，像寄给未来自己的一封信',
+    defaultSize: 122,
+    sil:
+      '<g transform="rotate(-7 120 120)">' +
+      '<circle cx="84" cy="120" r="49"/>' +
+      '<rect x="114" y="86" width="94" height="68" rx="22"/>' +
+      '</g>',
+    art:
+      '<g transform="rotate(-7 120 120)">' +
+      // 温润米白邮戳底纸衬底（使邮戳在深色/牛皮纸与照片上都清晰通透）
+      '<path d="M84 73A47 47 0 1 0 123 146H192C200 146 206 140 206 132V108C206 100 200 94 192 94H123A47 47 0 0 0 84 73Z" fill="#fffaf0" stroke="#ead8c2" stroke-width="2"/>' +
+      // 左侧复古双环圆形邮戳（朱砂红 #d9644a 与浓咖墨色 #4a382c 双色印泥质感）
+      // 外圈带一处轻微复古印泥断墨呼吸口
+      '<path d="M123 96A45.5 45.5 0 1 1 116 88" stroke="#d9644a" stroke-width="4" stroke-linecap="round"/>' +
+      '<circle cx="84" cy="120" r="31.5" stroke="#d9644a" stroke-width="2.4"/>' +
+      // 内外圈之间的复古放射刻度短线 + 左右小五角星（零 <text>！）
+      '<g stroke="#4a382c" stroke-width="2.4" stroke-linecap="round">' +
+      '<line x1="84" y1="79" x2="84" y2="84"/><line x1="69" y1="82" x2="71" y2="86.5"/><line x1="99" y1="82" x2="97" y2="86.5"/><line x1="56" y1="90" x2="59.5" y2="93.5"/><line x1="112" y1="90" x2="108.5" y2="93.5"/>' +
+      '<line x1="84" y1="161" x2="84" y2="156"/><line x1="69" y1="158" x2="71" y2="153.5"/><line x1="99" y1="158" x2="97" y2="153.5"/><line x1="56" y1="150" x2="59.5" y2="146.5"/><line x1="112" y1="150" x2="108.5" y2="146.5"/>' +
+      '</g>' +
+      `<path d="${fiveStarPath(45.5, 120, 5.2, 2.4)}" fill="#d9644a"/>` +
+      `<path d="${fiveStarPath(122.5, 120, 5.2, 2.4)}" fill="#d9644a"/>` +
+      // 内圈中央日期横栏与纯矢量几何刻字 "11 · 27" + 迷你信封徽标
+      '<line x1="54" y1="111" x2="114" y2="111" stroke="#4a382c" stroke-width="2.4" stroke-linecap="round"/>' +
+      '<line x1="54" y1="129" x2="114" y2="129" stroke="#4a382c" stroke-width="2.4" stroke-linecap="round"/>' +
+      // 上半圆迷你信封图标
+      '<rect x="76" y="95" width="16" height="11" rx="2" fill="#ffe5d9" stroke="#d9644a" stroke-width="2"/>' +
+      '<path d="M77 96.5L84 102L91 96.5" stroke="#d9644a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>' +
+      // 中栏矢量数字 11 · 27
+      '<g stroke="#4a382c" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">' +
+      '<path d="M65 116V124"/><path d="M72 116V124"/>' +
+      '<path d="M87 117.5C87 115 93.5 115 93.5 118C93.5 120.5 87 122 87 124.5H94"/>' +
+      '<path d="M98.5 116H105L100.5 124.5"/>' +
+      '</g>' +
+      '<circle cx="79.5" cy="120" r="1.7" fill="#d9644a"/>' +
+      // 下半圆迷你小爱心
+      '<path d="M84 136C82 133 77.5 133.5 77.5 137C77.5 140.5 84 144 84 144C84 144 90.5 140.5 90.5 137C90.5 133.5 86 133 84 136Z" fill="#d9644a"/>' +
+      // 右侧 3 条经典波浪销票邮戳线（朱砂红与浓咖错落呼应）
+      '<path d="M132 101C140 94 148 108 156 101C164 94 172 108 180 101C188 94 196 108 202 101" stroke="#4a382c" stroke-width="3.6" stroke-linecap="round"/>' +
+      '<path d="M134 120C142 113 150 127 158 120C166 113 174 127 182 120C190 113 198 127 204 120" stroke="#d9644a" stroke-width="3.8" stroke-linecap="round"/>' +
+      '<path d="M132 139C140 132 148 146 156 139C164 132 172 146 180 139C188 132 196 146 202 139" stroke="#4a382c" stroke-width="3.6" stroke-linecap="round"/>' +
+      '</g>',
+  },
+
+  // 9. 晴日花边章
+  {
+    slug: 'sunny-seal',
+    label: '晴日花边章',
+    category: 'stationery',
+    decoGroup: 'stamp',
+    decoHint: '贴在标题旁或今日主角侧边，像一枚记录好心情的纪念邮票',
+    defaultSize: 106,
+    defs: '<clipPath id="cp-sunny-win"><rect x="68" y="68" width="104" height="104" rx="14"/></clipPath>',
+    sil: `<g transform="rotate(5 120 120)"><path d="${SUNNY_SEAL_D}"/></g>`,
+    art:
+      '<g transform="rotate(5 120 120)">' +
+      // 蜂蜜暖金蕾丝花边外框 (#ffe8ad)
+      `<path d="${SUNNY_SEAL_D}" fill="#ffe8ad" stroke="#4a382c" stroke-width="4" stroke-linejoin="round"/>` +
+      // 花边内圈精细虚线缝边
+      '<rect x="60" y="60" width="120" height="120" rx="18" stroke="#d9973b" stroke-width="2" stroke-dasharray="5 4"/>' +
+      // 晴空蓝内窗 (#8fbce6)
+      '<rect x="68" y="68" width="104" height="104" rx="14" fill="#8fbce6"/>' +
+      '<g clip-path="url(#cp-sunny-win)">' +
+      // 天空柔光拱层
+      '<circle cx="114" cy="106" r="46" fill="#a8cef0"/>' +
+      // 太阳外圈暖金光芒三角簇
+      '<g fill="#f5b855" stroke="#4a382c" stroke-width="2.6" stroke-linejoin="round">' +
+      '<path d="M114 68L119 79H109Z"/><path d="M144 80L138 90L132 83Z"/><path d="M156 108L145 113V103Z"/>' +
+      '<path d="M84 80L96 83L90 90Z"/><path d="M72 108L83 103V113Z"/><path d="M84 136L90 126L96 133Z"/>' +
+      '</g>' +
+      // 微笑暖阳圆脸
+      '<circle cx="114" cy="108" r="24" fill="#ffd88a" stroke="#4a382c" stroke-width="3.6"/>' +
+      '<path d="M104 106C106 103 109 103 111 106M117 106C119 103 122 103 124 106" stroke="#4a382c" stroke-width="2.8" stroke-linecap="round"/>' +
+      '<ellipse cx="102" cy="112" rx="3.8" ry="2.3" fill="#f6988e"/><ellipse cx="126" cy="112" rx="3.8" ry="2.3" fill="#f6988e"/>' +
+      '<path d="M110 113C112 116 116 116 118 113" stroke="#4a382c" stroke-width="2.6" stroke-linecap="round"/>' +
+      // 右下蓬松奶油白晴日云朵
+      '<path d="M84 156C76 156 71 150 72 143C73 136 80 132 87 134C91 124 104 120 114 126C122 119 137 121 142 132C151 131 159 138 158 146C157 153 151 156 143 156Z" fill="#fffdf8" stroke="#4a382c" stroke-width="3.5" stroke-linejoin="round"/>' +
+      '<path d="M84 152H144" stroke="#dcebf9" stroke-width="4" stroke-linecap="round"/>' +
+      // 左上角无字体几何邮资小横杠点缀
+      '<path d="M77 78H91M77 84H86" stroke="#fffdf8" stroke-width="2.6" stroke-linecap="round" stroke-opacity="0.9"/>' +
+      `<path d="${sparklePath(152, 84, 6.5, 7.5)}" fill="#fffdf8"/>` +
+      '</g>' +
+      '<rect x="68" y="68" width="104" height="104" rx="14" stroke="#4a382c" stroke-width="3.6"/>' +
+      '</g>',
+  },
+
+  // ==================== 4. accent (压花星芒) ====================
+  // 10. 小雏菊压花
+  {
+    slug: 'pressed-daisy',
+    label: '小雏菊压花',
+    category: 'stationery',
+    decoGroup: 'accent',
+    decoHint: '点缀在手账角落或茶杯甜点旁，把干花标本的温柔收进纸页',
+    defaultSize: 116,
+    sil:
+      // 花茎与尤加利圆叶 + 主花盘 + 斜贴珊瑚胶带剪影融合为连贯厚白边标本贴纸
+      '<path fill="none" d="M88 195C98 165 112 132 126 88M107 144L75 138M112 134L152 136M100 124L68 102"/>' +
+      '<ellipse cx="75" cy="138" rx="21" ry="14" transform="rotate(-24 75 138)"/>' +
+      '<ellipse cx="152" cy="136" rx="21" ry="14" transform="rotate(22 152 136)"/>' +
+      '<ellipse cx="68" cy="102" rx="17" ry="12" transform="rotate(22 68 102)"/>' +
+      '<circle cx="128" cy="84" r="44"/>' +
+      '<g transform="rotate(-24 106 168)"><rect x="72" y="155" width="68" height="26" rx="4"/></g>',
+    art:
+      // 标本底茎与尤加利叶枝条
+      '<path d="M88 195C98 165 112 132 127 86" stroke="#5e7a52" stroke-width="4.6" stroke-linecap="round"/>' +
+      '<path d="M107 144C95 142 86 140 76 138M112 134C126 134 139 135 151 136M100 124C87 117 77 110 68 102" stroke="#5e7a52" stroke-width="3.6" stroke-linecap="round"/>' +
+      // 鼠尾草薄荷绿尤加利圆叶（含叶脉）
+      '<g stroke="#4a382c" stroke-width="3.4" stroke-linejoin="round">' +
+      '<ellipse cx="75" cy="138" rx="20" ry="13" transform="rotate(-24 75 138)" fill="#8ecfc0"/>' +
+      '<path d="M90 132L63 143" stroke-width="2.2" stroke-linecap="round"/>' +
+      '<ellipse cx="152" cy="136" rx="20" ry="13" transform="rotate(22 152 136)" fill="#77b9a4"/>' +
+      '<path d="M136 130L164 141" stroke-width="2.2" stroke-linecap="round"/>' +
+      '<ellipse cx="68" cy="102" rx="16" ry="11" transform="rotate(22 68 102)" fill="#8ecfc0"/>' +
+      '<path d="M80 107L58 98" stroke-width="2.2" stroke-linecap="round"/>' +
+      '</g>' +
+      // 扁平干花压花小雏菊（12 枚饱满奶白花瓣 + 暖琥珀花蕊）
+      '<g transform="translate(128 84)">' +
+      Array.from({ length: 12 }, (_, i) => {
+        const deg = i * 30
+        const fill = i % 2 === 0 ? '#fffdf8' : '#fff5e4'
+        return `<g transform="rotate(${deg})"><ellipse cx="0" cy="-26" rx="8.2" ry="17" fill="${fill}" stroke="#4a382c" stroke-width="3"/></g>`
+      }).join('') +
+      // 压花琥珀金花心 + 花粉颗粒细节
+      '<circle cx="0" cy="0" r="15.5" fill="#f5b855" stroke="#4a382c" stroke-width="3.5"/>' +
+      '<circle cx="-2" cy="-2" r="10.5" fill="#ffd88a"/>' +
+      '<circle cx="-5" cy="-4" r="1.7" fill="#c4782b"/><circle cx="3" cy="-6" r="1.7" fill="#c4782b"/><circle cx="6" cy="2" r="1.7" fill="#c4782b"/><circle cx="-2" cy="6" r="1.7" fill="#c4782b"/><circle cx="-7" cy="3" r="1.6" fill="#c4782b"/>' +
+      '</g>' +
+      // 花茎下端斜贴固定标本的一小段珊瑚粉和纸胶带（带真实锯齿边与斜纹！）
+      '<g transform="rotate(-24 106 168)">' +
+      '<path d="M74 156H138L141 161L137 166L141 171L137 176L139 180H74L71 175L75 170L71 165L75 160Z" fill="#f6b8ae" fill-opacity="0.92" stroke="#4a382c" stroke-width="3.3" stroke-linejoin="round"/>' +
+      '<path d="M86 156L78 180M104 156L96 180M122 156L114 180" stroke="#e58f6b" stroke-width="3" stroke-opacity="0.55"/>' +
+      '<path d="M78 161H133" stroke="#fffdf8" stroke-width="2" stroke-opacity="0.6" stroke-linecap="round"/>' +
+      '</g>',
+  },
+
+  // 11. 丝带蝴蝶结
+  {
+    slug: 'ribbon-bow',
+    label: '丝带蝴蝶结',
+    category: 'stationery',
+    decoGroup: 'accent',
+    decoHint: '系在礼物感小物旁或照片边角，让整页排版多一点俏皮温柔',
+    defaultSize: 102,
+    sil:
+      '<g transform="rotate(-4 120 120)">' +
+      '<path d="M108 114L56 186L80 181L93 197L120 132Z"/>' +
+      '<path d="M132 114L184 186L160 181L147 197L120 132Z"/>' +
+      '<path d="M116 102C88 52 36 58 36 104C36 144 86 146 116 118Z"/>' +
+      '<path d="M124 102C152 52 204 58 204 104C204 144 154 146 124 118Z"/>' +
+      '<rect x="102" y="88" width="36" height="36" rx="14"/>' +
+      '</g>',
+    art:
+      '<g transform="rotate(-4 120 120)">' +
+      // 飘逸燕尾剪口下垂双飘带（珊瑚粉 #f6b8ae + 暖橘暗面层次 #e58f6b）
+      '<path d="M110 115C93 139 74 163 56 186L80 180L93 197C106 174 115 150 121 126Z" fill="#f6b8ae" stroke="#4a382c" stroke-width="4" stroke-linejoin="round"/>' +
+      '<path d="M110 115C100 130 91 145 83 158L108 143L119 126Z" fill="#e58f6b" fill-opacity="0.6"/>' +
+      '<path d="M130 115C147 139 166 163 184 186L160 180L147 197C134 174 125 150 119 126Z" fill="#f6b8ae" stroke="#4a382c" stroke-width="4" stroke-linejoin="round"/>' +
+      '<path d="M130 115C140 130 149 145 157 158L132 143L121 126Z" fill="#e58f6b" fill-opacity="0.6"/>' +
+      // 蝴蝶结上沿丝带内窝阴影孔（营造立体缎带回折体积感）
+      '<path d="M112 98C92 66 54 66 48 88C68 98 92 102 112 102Z" fill="#d9785c" stroke="#4a382c" stroke-width="3.6" stroke-linejoin="round"/>' +
+      '<path d="M128 98C148 66 186 66 192 88C172 98 148 102 128 102Z" fill="#d9785c" stroke="#4a382c" stroke-width="3.6" stroke-linejoin="round"/>' +
+      // 左右饱满蓬松蝴蝶耳环
+      '<path d="M114 100C86 56 36 64 36 106C36 144 86 146 115 116Z" fill="#f6b8ae" stroke="#4a382c" stroke-width="4.2" stroke-linejoin="round"/>' +
+      '<path d="M126 100C154 56 204 64 204 106C204 144 154 146 125 116Z" fill="#f6b8ae" stroke="#4a382c" stroke-width="4.2" stroke-linejoin="round"/>' +
+      // 丝带柔滑光泽高光弧 + 手绘褶皱线
+      '<path d="M50 96C56 80 78 78 96 90" stroke="#ffe4de" stroke-width="5.5" stroke-linecap="round"/>' +
+      '<path d="M190 96C184 80 162 78 144 90" stroke="#ffe4de" stroke-width="5.5" stroke-linecap="round"/>' +
+      '<path d="M104 107C88 103 74 107 64 114M136 107C152 103 166 107 176 114" stroke="#4a382c" stroke-width="2.8" stroke-linecap="round"/>' +
+      // 中央圆润缎带结扣
+      '<rect x="104" y="90" width="32" height="33" rx="12" fill="#f09a8b" stroke="#4a382c" stroke-width="4.2"/>' +
+      '<path d="M111 97C116 94 124 94 129 97" stroke="#ffe4de" stroke-width="3.5" stroke-linecap="round"/>' +
+      '<path d="M112 113C117 116 123 116 128 113" stroke="#d9785c" stroke-width="2.8" stroke-linecap="round"/>' +
+      '</g>',
+  },
+
+  // 12. 闪烁星芒簇
+  {
+    slug: 'sparkle-stars',
+    label: '闪烁星芒簇',
+    category: 'stationery',
+    decoGroup: 'accent',
+    decoHint: '撒在主角贴纸四周的细碎空白里，瞬间点亮整页手账的呼吸感',
+    defaultSize: 96,
+    sil:
+      // 紧凑聚合的云朵星簇模切底板，保证所有星芒与光点连成一整张完整圆润模切贴纸
+      '<circle cx="116" cy="116" r="46"/>' +
+      '<circle cx="90" cy="134" r="30"/><circle cx="146" cy="100" r="32"/><circle cx="88" cy="80" r="24"/><circle cx="152" cy="138" r="28"/>' +
+      `<path d="${sparklePath(98, 102, 46, 52)}"/>` +
+      `<path d="${sparklePath(154, 148, 30, 34)}"/>` +
+      `<path d="${fiveStarPath(156, 78, 23, 11, -78)}"/>` +
+      `<path d="${sparklePath(68, 152, 20, 22)}"/>` +
+      '<circle cx="118" cy="166" r="10"/><circle cx="72" cy="64" r="9"/><circle cx="182" cy="114" r="9"/>',
+    art:
+      // 柔和微暖衬底光晕圆点让星簇更有整体感
+      '<circle cx="116" cy="116" r="34" fill="#fff7e2" fill-opacity="0.7"/>' +
+      // 主角大号暖金四芒星 (#ffd88a + #f5b855 立体切面)
+      `<path d="${sparklePath(98, 102, 45, 51)}" fill="#ffd88a" stroke="#4a382c" stroke-width="4" stroke-linejoin="round"/>` +
+      `<path d="M98 51Q109 89 143 102Q109 115 98 153Z" fill="#f5b855" fill-opacity="0.55"/>` +
+      '<circle cx="98" cy="102" r="6.5" fill="#fffdf8"/>' +
+      // 右下中号琥珀金四芒星
+      `<path d="${sparklePath(154, 148, 29, 33)}" fill="#f5b855" stroke="#4a382c" stroke-width="3.6" stroke-linejoin="round"/>` +
+      `<path d="${sparklePath(154, 148, 13, 15)}" fill="#fff6d6"/>` +
+      // 右上梦幻粉紫圆润五角星 (#c3aee8)
+      `<path d="${fiveStarPath(156, 78, 22, 11.5, -78)}" fill="#c3aee8" stroke="#4a382c" stroke-width="3.5" stroke-linejoin="round"/>` +
+      '<circle cx="152" cy="74" r="3.2" fill="#fffdf8" fill-opacity="0.85"/>' +
+      // 左下清新薄荷小四芒星 (#8ecfc0)
+      `<path d="${sparklePath(68, 152, 19, 21)}" fill="#8ecfc0" stroke="#4a382c" stroke-width="3.3" stroke-linejoin="round"/>` +
+      // 漂浮闪烁糖果圆点与迷你十字星光
+      '<circle cx="72" cy="64" r="7.5" fill="#f6b8ae" stroke="#4a382c" stroke-width="3"/>' +
+      '<circle cx="182" cy="114" r="6.8" fill="#ffd88a" stroke="#4a382c" stroke-width="2.8"/>' +
+      '<circle cx="118" cy="166" r="6.2" fill="#f6b8ae" stroke="#4a382c" stroke-width="2.8"/>' +
+      '<path d="M126 60V70M121 65H131" stroke="#4a382c" stroke-width="2.8" stroke-linecap="round"/>',
   },
 ]
 
@@ -972,7 +660,7 @@ const svgDataUrlById = new Map<string, string>()
 
 export const BUILTIN_STICKERS: StickerMeta[] = SPECS.map((spec, index) => {
   const imgId = `${BUILTIN_PREFIX}${spec.slug}`
-  const svg = buildStickerSvg(spec.sil, spec.art)
+  const svg = buildStickerSvg(spec.sil, spec.art, spec.defs)
   svgDataUrlById.set(imgId, `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`)
   return {
     imgId,
@@ -981,7 +669,10 @@ export const BUILTIN_STICKERS: StickerMeta[] = SPECS.map((spec, index) => {
     label: spec.label,
     category: spec.category,
     builtin: true,
-    defaultComment: spec.defaultComment,
+    decorative: true,
+    decoGroup: spec.decoGroup,
+    decoHint: spec.decoHint,
+    defaultSize: spec.defaultSize,
     createdAt: BASE_CREATED_AT - index * 1000,
   }
 })
