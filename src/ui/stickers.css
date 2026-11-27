@@ -1,0 +1,795 @@
+/* ==========================================================================
+   贴纸库（Stickers Tab）+ 贴纸与寄语预览卡弹层 + 编辑页「选择贴纸」筛选样式
+   独立样式表：选择器统一使用双类或父级作用域，确保无论与 styles.css 注入顺序如何都稳定生效
+   ========================================================================== */
+
+/* ---------- 贴纸页顶栏 ---------- */
+.stk-page .stk-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 18px 12px;
+}
+
+.stk-page .stk-head-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.stk-page .stk-head-sub {
+  margin: 4px 0 0;
+  color: var(--sub);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.stk-page .stk-capture-pill {
+  flex: none;
+  margin-top: 2px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 36px;
+  padding: 0 13px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #fffaf2 0%, #ffe9d6 100%);
+  border: 1.5px solid rgba(229, 143, 107, 0.45);
+  color: #b85d38;
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: 0 2px 8px rgba(180, 100, 50, 0.1);
+  transition:
+    transform 0.2s var(--spring),
+    box-shadow 0.2s;
+}
+
+.stk-page .stk-capture-pill svg {
+  color: var(--accent);
+}
+
+.stk-page .stk-capture-pill:active {
+  transform: scale(0.92);
+}
+
+/* ---------- 零自拍时的引导横幅（内置贴纸照常展示在下方） ---------- */
+.stk-page .stk-invite-banner {
+  margin: 0 16px 12px;
+  padding: 11px 12px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #ffe9d4 0%, #fff7ea 65%, #fffaf2 100%);
+  border: 1px solid rgba(229, 143, 107, 0.32);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    0 3px 10px rgba(120, 70, 30, 0.06);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  position: relative;
+}
+
+.stk-page .stk-invite-badge {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: #fffdf8;
+  border: 1px dashed rgba(229, 143, 107, 0.42);
+  display: grid;
+  place-items: center;
+  transform: rotate(-5deg);
+  box-shadow: 0 2px 6px rgba(80, 50, 20, 0.09);
+}
+
+.stk-page .stk-invite-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.stk-page .stk-invite-body p {
+  margin: 0;
+  font-size: 12.8px;
+  line-height: 1.45;
+  font-weight: 600;
+  color: #5c4536;
+}
+
+.stk-page .stk-invite-btn {
+  flex: none;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 16px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 2px 7px rgba(229, 143, 107, 0.38);
+  transition: transform 0.2s var(--spring);
+}
+
+.stk-page .stk-invite-btn:active {
+  transform: scale(0.92);
+}
+
+/* ---------- 来源筛选胶囊 + 分类横向标签 ---------- */
+.stk-page .stk-source-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 16px 9px;
+  flex-wrap: wrap;
+}
+
+.stk-page .stk-src-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 15px;
+  background: rgba(255, 250, 242, 0.9);
+  border: 1px solid var(--line);
+  font-size: 12.8px;
+  font-weight: 600;
+  color: #7d6756;
+  transition:
+    transform 0.2s var(--spring),
+    background-color 0.2s,
+    border-color 0.2s,
+    color 0.2s;
+}
+
+.stk-page .stk-src-pill:active {
+  transform: scale(0.92);
+}
+
+.stk-page .stk-src-pill i {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.72;
+  padding: 0 5px;
+  height: 17px;
+  line-height: 17px;
+  border-radius: 9px;
+  background: rgba(125, 103, 86, 0.1);
+}
+
+.stk-page .stk-src-pill.on {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fffaf2;
+  box-shadow: 0 2px 7px rgba(74, 56, 44, 0.2);
+}
+
+.stk-page .stk-src-pill.on i {
+  background: rgba(255, 250, 242, 0.2);
+  color: #fffaf2;
+  opacity: 1;
+}
+
+.stk-page .chips.stk-cat-chips {
+  padding: 0 16px 12px;
+  gap: 7px;
+}
+
+.stk-page .chips.stk-cat-chips button {
+  height: 31px;
+  padding: 0 12px;
+  border-radius: 16px;
+  background: var(--card);
+  border: 1px solid rgba(234, 223, 206, 0.9);
+  font-size: 13px;
+  font-weight: 600;
+  color: #725c4b;
+}
+
+.stk-page .chips.stk-cat-chips button.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  box-shadow: 0 2px 6px rgba(229, 143, 107, 0.32);
+}
+
+/* ---------- 贴纸网格卡片升级 ---------- */
+.stk-page .lib-grid.page.stk-grid {
+  grid-template-columns: repeat(3, 1fr);
+  gap: 11px;
+  padding: 0 16px 8px;
+}
+
+.stk-page .lib-cell.stk-cell {
+  border-radius: 18px;
+  background-color: #fbf2e4;
+  background-image:
+    radial-gradient(circle at 9px 9px, rgba(180, 150, 120, 0.16) 1px, transparent 1.4px),
+    linear-gradient(155deg, #fffdf9 0%, #f6ebda 100%);
+  background-size:
+    14px 14px,
+    100% 100%;
+  border: 1px solid rgba(222, 206, 184, 0.88);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 2px 7px rgba(80, 50, 20, 0.06);
+  padding: 8px 8px 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.stk-page .lib-cell.stk-cell .stk-cell-art {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.stk-page .lib-cell.stk-cell img {
+  max-width: 92%;
+  max-height: 92%;
+  object-fit: contain;
+  filter: drop-shadow(0 3px 5px rgba(80, 50, 20, 0.2));
+}
+
+.stk-page .lib-cell.stk-cell em.stk-cell-tag {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 5px;
+  margin: 0 auto;
+  width: fit-content;
+  max-width: calc(100% - 12px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 17px;
+  height: 17px;
+  color: #5c4636;
+  background: rgba(255, 253, 248, 0.92);
+  border: 1px solid rgba(226, 211, 190, 0.78);
+  border-radius: 9px;
+  padding: 0 7px;
+  box-shadow: 0 1px 2px rgba(80, 50, 20, 0.06);
+}
+
+.stk-cell-spark {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 15px;
+  height: 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  opacity: 0.92;
+}
+
+/* ---------- 编辑页「选择贴纸」弹层筛选与网格 ---------- */
+.chips.stk-editor-chips {
+  padding: 0 2px 10px;
+  margin: 0 -2px;
+  gap: 6px;
+  align-items: center;
+}
+
+.chips.stk-editor-chips button {
+  height: 29px;
+  padding: 0 11px;
+  border-radius: 15px;
+  background: #f5ecde;
+  border: 1px solid rgba(224, 208, 186, 0.8);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #725c4b;
+}
+
+.chips.stk-editor-chips button.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.stk-chip-sep {
+  flex: none;
+  width: 1px;
+  height: 14px;
+  background: var(--line);
+  margin: 0 2px;
+}
+
+.lib-grid.stk-editor-grid {
+  gap: 9px;
+}
+
+.lib-cell.stk-editor-cell {
+  border-radius: 15px;
+  background: linear-gradient(155deg, #fffdf9 0%, #f5ead8 100%);
+  border: 1px solid rgba(224, 208, 186, 0.85);
+  padding: 6px 6px 18px;
+}
+
+.lib-cell.stk-editor-cell img {
+  max-width: 92%;
+  max-height: 92%;
+  filter: drop-shadow(0 2px 4px rgba(80, 50, 20, 0.2));
+}
+
+.lib-cell.stk-editor-cell em {
+  left: 4px;
+  right: 4px;
+  bottom: 3px;
+  margin: 0 auto;
+  width: fit-content;
+  max-width: calc(100% - 8px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  line-height: 14px;
+  height: 14px;
+  padding: 0 5px;
+  border-radius: 7px;
+  color: #5c4636;
+  background: rgba(255, 253, 248, 0.9);
+}
+
+/* ==========================================================================
+   点开贴纸预览卡弹层（Sticker & Tips Preview Card Modal）
+   设计层级：小巧精致的顶部贴纸标本底座 + 放大的手账便签纸卡 + 底部操作栏
+   ========================================================================== */
+
+.sheet-mask.stk-modal-mask {
+  background: rgba(52, 34, 20, 0.36);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+  z-index: 55;
+}
+
+.stk-modal-mask .stk-modal {
+  position: relative;
+  width: 100%;
+  max-width: 560px;
+  max-height: 90%;
+  overflow-y: auto;
+  background-color: #fbf3e8;
+  background-image:
+    radial-gradient(circle at 50% 0%, rgba(255, 250, 242, 0.95) 0%, rgba(251, 243, 232, 0) 62%),
+    radial-gradient(circle at 10px 10px, rgba(160, 130, 100, 0.12) 1px, transparent 1.4px);
+  background-size:
+    100% 100%,
+    18px 18px;
+  border-radius: 28px 28px 0 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 -10px 34px rgba(60, 35, 15, 0.18);
+  padding: 10px 18px calc(16px + var(--safe-b));
+  animation: sheet-in 0.38s var(--out);
+}
+
+.stk-modal-mask.closing .stk-modal {
+  animation: sheet-out 0.19s ease-in forwards;
+}
+
+.stk-modal-grip {
+  width: 38px;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(154, 134, 116, 0.32);
+  margin: 0 auto 6px;
+}
+
+.stk-modal-close {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  z-index: 4;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: rgba(74, 56, 44, 0.08);
+  color: #6d5747;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    transform 0.2s var(--spring),
+    background-color 0.2s;
+}
+
+.stk-modal-close:active {
+  transform: scale(0.86) rotate(90deg);
+}
+
+/* ---------- 1. 顶部小巧精致的贴纸标本展示台（~108px 底座） ---------- */
+.stk-showcase {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  padding: 2px 0 6px;
+  perspective: 600px;
+}
+
+.stk-specimen {
+  position: relative;
+  width: 112px;
+  height: 112px;
+  border-radius: 30px;
+  background: linear-gradient(145deg, #fffdf9 0%, #f7ecdc 100%);
+  border: 1.5px solid #e7d8c3;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.9),
+    0 6px 18px rgba(90, 55, 25, 0.1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
+  transform: rotateY(calc(var(--tx, 0) * 14deg)) rotateX(calc(var(--ty, 0) * -12deg));
+  transition:
+    transform 0.35s var(--spring),
+    width 0.25s var(--out),
+    height 0.25s var(--out);
+  touch-action: pan-y;
+}
+
+.stk-specimen.tilting {
+  transition: transform 0.08s linear;
+}
+
+.stk-specimen::before {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  border-radius: 23px;
+  border: 1.2px dashed rgba(198, 174, 146, 0.72);
+  pointer-events: none;
+}
+
+.stk-showcase.editing .stk-specimen {
+  width: 82px;
+  height: 82px;
+  border-radius: 22px;
+  padding: 7px;
+}
+
+.stk-showcase.editing .stk-specimen::before {
+  inset: 4px;
+  border-radius: 17px;
+}
+
+.stk-specimen-img {
+  max-width: 90px;
+  max-height: 90px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  filter: drop-shadow(0 4px 8px rgba(80, 50, 20, 0.22));
+  animation:
+    pop-in 0.42s var(--spring) 0.05s backwards,
+    stk-bob 3s ease-in-out 0.5s infinite alternate;
+}
+
+.stk-showcase.editing .stk-specimen-img {
+  max-width: 64px;
+  max-height: 64px;
+}
+
+@keyframes stk-bob {
+  from {
+    transform: translateY(1px) rotate(-2deg);
+  }
+  to {
+    transform: translateY(-4px) rotate(2.5deg);
+  }
+}
+
+.stk-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.stk-meta-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 13px;
+  font-size: 12.5px;
+  line-height: 1;
+}
+
+.stk-meta-pill.name {
+  background: #fffdf8;
+  border: 1px solid #e6d7c3;
+  color: var(--ink);
+  font-weight: 700;
+  box-shadow: 0 1px 3px rgba(80, 50, 20, 0.05);
+}
+
+.stk-meta-pill.builtin {
+  background: rgba(245, 184, 85, 0.18);
+  border: 1px solid rgba(229, 160, 65, 0.36);
+  color: #9e621c;
+  font-weight: 600;
+  font-size: 11.8px;
+}
+
+.stk-meta-pill.date {
+  background: rgba(229, 143, 107, 0.13);
+  border: 1px solid rgba(229, 143, 107, 0.28);
+  color: #a45b3b;
+  font-weight: 600;
+  font-size: 11.8px;
+}
+
+/* ---------- 2. 中部放大的手账便签纸卡（Stationery Tips Card） ---------- */
+.stk-note-wrap {
+  position: relative;
+  margin: 14px 2px 14px;
+}
+
+/* 底层错位衬纸，增加手账便签叠放层次 */
+.stk-note-wrap::before {
+  content: '';
+  position: absolute;
+  inset: 2px -2px -3px 2px;
+  border-radius: 20px;
+  background: #f3e5d0;
+  border: 1px solid #e2d1b9;
+  transform: rotate(-1.3deg);
+  pointer-events: none;
+}
+
+.stk-note-card {
+  position: relative;
+  border-radius: 20px;
+  background-color: #fffdf8;
+  border: 1.2px solid #e6d6c0;
+  box-shadow:
+    0 8px 22px rgba(85, 52, 22, 0.09),
+    inset 0 1px 0 #ffffff;
+  padding: 18px 16px 13px;
+}
+
+/* 顶部和纸胶带条 */
+.stk-washi-tape {
+  position: absolute;
+  top: -10px;
+  left: 50%;
+  width: 92px;
+  height: 21px;
+  transform: translateX(-50%) rotate(-2deg);
+  border-radius: 3px;
+  background-color: rgba(240, 168, 134, 0.72);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 250, 242, 0.42) 0px,
+    rgba(255, 250, 242, 0.42) 5px,
+    transparent 5px,
+    transparent 10px
+  );
+  border-left: 1.5px dashed rgba(255, 253, 248, 0.85);
+  border-right: 1.5px dashed rgba(255, 253, 248, 0.85);
+  box-shadow: 0 2px 5px rgba(120, 65, 30, 0.12);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.stk-note-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.stk-note-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  color: #a58d78;
+}
+
+.stk-note-kicker i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.stk-note-stamp {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 5px;
+  border: 1.3px solid rgba(212, 114, 84, 0.55);
+  color: #c56547;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  transform: rotate(2.5deg);
+  opacity: 0.88;
+}
+
+/* 横线信笺纸纹正文区 */
+.stk-note-body {
+  position: relative;
+  min-height: 122px;
+  padding: 12px 14px 12px 18px;
+  border-radius: 13px;
+  background-color: #fffaf1;
+  background-image:
+    linear-gradient(90deg, transparent 11px, rgba(229, 143, 107, 0.24) 11px, rgba(229, 143, 107, 0.24) 12px, transparent 12px),
+    repeating-linear-gradient(to bottom, transparent 0px, transparent 33px, rgba(216, 198, 174, 0.46) 33px, rgba(216, 198, 174, 0.46) 34px);
+  border: 1px solid rgba(234, 220, 200, 0.72);
+  display: flex;
+  align-items: center;
+}
+
+.stk-quote-mark {
+  position: absolute;
+  font-family: Georgia, 'Songti SC', serif;
+  font-size: 32px;
+  line-height: 1;
+  color: rgba(229, 143, 107, 0.34);
+  pointer-events: none;
+  user-select: none;
+}
+
+.stk-quote-mark.open {
+  top: 4px;
+  left: 15px;
+}
+
+.stk-quote-mark.close {
+  right: 10px;
+  bottom: -6px;
+}
+
+.stk-note-quote {
+  width: 100%;
+  margin: 0;
+  padding: 8px 6px 6px 10px;
+  font-size: 21.5px;
+  line-height: 1.68;
+  font-weight: 600;
+  color: #463326;
+  letter-spacing: 0.3px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+
+.stk-note-quote.long {
+  font-size: 19.5px;
+  line-height: 1.62;
+}
+
+.stk-note-textarea {
+  width: 100%;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: transparent;
+  padding: 4px 4px 4px 8px;
+  font-size: 20px;
+  line-height: 1.65;
+  font-weight: 600;
+  color: #463326;
+}
+
+/* 便签卡底部工具栏 */
+.stk-note-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(222, 206, 184, 0.75);
+}
+
+.stk-note-hint {
+  font-size: 11.8px;
+  color: var(--sub);
+  white-space: nowrap;
+}
+
+.stk-note-tools {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-left: auto;
+}
+
+.stk-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 15px;
+  background: #f7efe2;
+  border: 1px solid #e4d4be;
+  color: #6a5342;
+  font-size: 12.5px;
+  font-weight: 600;
+  transition:
+    transform 0.2s var(--spring),
+    background-color 0.2s;
+}
+
+.stk-chip-btn:active {
+  transform: scale(0.92);
+}
+
+.stk-chip-btn.reroll {
+  background: #fff2e4;
+  border-color: rgba(229, 143, 107, 0.45);
+  color: #b85d38;
+}
+
+.stk-chip-btn.accent {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.stk-chip-btn.ghost {
+  background: transparent;
+  border-color: var(--line);
+  color: var(--sub);
+}
+
+/* ---------- 3. 底部主次操作栏 ---------- */
+.stk-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.stk-actions .btn.primary.stk-btn-use {
+  width: 100%;
+  height: 46px;
+  border-radius: 23px;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  box-shadow: 0 4px 14px rgba(229, 143, 107, 0.38);
+}
+
+.stk-actions-sub {
+  display: flex;
+  gap: 9px;
+}
+
+.stk-actions-sub .btn.stk-btn-sub {
+  flex: 1;
+  height: 38px;
+  border-radius: 19px;
+  font-size: 13.5px;
+  background: rgba(255, 253, 248, 0.92);
+  border: 1px solid #e4d5c1;
+  color: #6b5544;
+}
+
+.stk-actions-sub .btn.stk-btn-sub.stk-btn-del {
+  flex: 0.72;
+  color: #cf5646;
+  border-color: rgba(208, 90, 74, 0.28);
+  background: rgba(255, 245, 243, 0.88);
+}

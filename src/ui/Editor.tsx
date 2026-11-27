@@ -1,6 +1,9 @@
 // 手账编辑页：一天一页，贴纸和文字都可以拖动、双指缩放旋转；点一下贴纸看大图和评语
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent as RPointerEvent, ReactNode } from 'react'
+import { inferThingFromCustomName, rerollComment } from '../ai/comment'
+import { CATEGORY_NAME } from '../ai/taxonomy'
+import type { Category } from '../ai/taxonomy'
 import { cnDate, weekday } from '../lib/dates'
 import { primeImageUrl } from '../lib/images'
 import { pickPhoto, shareFile } from '../lib/platform'
@@ -19,13 +22,18 @@ import {
   MOOD_KEYS,
   MOOD_LABELS,
   MoodIcon,
+  ThingIcon,
   WEATHER_KEYS,
   WEATHER_LABELS,
   WeatherIcon,
   normalizeMood,
   normalizeWeather,
 } from './icons'
+import './stickers.css'
 import { Viewer } from './Viewer'
+
+type RichStickerMeta = StickerMeta & { builtin?: boolean; defaultComment?: string }
+const isBuiltin = (s: StickerMeta) => Boolean((s as RichStickerMeta).builtin || s.imgId.startsWith('builtin:'))
 
 // 新贴纸依次落在这些位置，避免全叠在一起
 const SLOTS: [number, number][] = [
@@ -76,6 +84,7 @@ export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Pr
   const [viewing, setViewing] = useState<string | null>(null)
   const [photo, setPhoto] = useState<Blob | null>(initialPhoto ?? null)
   const [library, setLibrary] = useState<StickerMeta[]>([])
+  const [libFilter, setLibFilter] = useState<string>('all')
   const [k, setK] = useState(1)
   const [canUndo, setCanUndo] = useState(false)
   /** 正在被拖着走的元素：稍微「拎起来」一点 */
@@ -139,7 +148,7 @@ export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Pr
       setPage(p)
       setLibrary(lib)
       if (initialSticker) {
-        const st = stickerFromMeta(initialSticker, p.items)
+        const st = stickerFromMeta(initialSticker, p.items, 170, { page: p, lib })
         const delay = 220 + Math.min(p.items.length, 10) * 55
         introDelay.current.set(st.id, delay)
         land(st, delay)
@@ -352,10 +361,45 @@ export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Pr
   }
 
   // ---------- 添加内容 ----------
-  function stickerFromMeta(meta: StickerMeta, existing: Item[], maxSide = 170): StickerItem {
+  function stickerFromMeta(
+    meta: StickerMeta,
+    existing: Item[],
+    maxSide = 170,
+    ctx?: { page?: Page | null; lib?: StickerMeta[] },
+  ): StickerItem {
     const f = maxSide / Math.max(meta.w, meta.h)
     const n = existing.filter((it) => it.kind === 'sticker').length
     const [sx, sy] = SLOTS[n % SLOTS.length]
+
+    const activePage = ctx?.page !== undefined ? ctx.page : pageRef.current
+    const activeLib = ctx?.lib ?? library
+
+    let comment = (meta as RichStickerMeta).defaultComment?.trim() || undefined
+    if (!comment && (meta.label || meta.category)) {
+      const thing = meta.label
+        ? meta.category && meta.category !== 'generic'
+          ? { name: meta.label, category: meta.category as Category }
+          : inferThingFromCustomName(meta.label, activeLib)
+        : meta.category && meta.category !== 'generic'
+          ? { name: CATEGORY_NAME[meta.category as Category] ?? '', category: meta.category as Category }
+          : null
+      const pageRecent: string[] = []
+      for (let i = existing.length - 1; i >= 0; i--) {
+        const it = existing[i]
+        if (it.kind === 'sticker' && it.comment?.trim()) pageRecent.push(it.comment.trim())
+      }
+      const others = activeLib.filter((s) => s.imgId !== meta.imgId && !isBuiltin(s))
+      comment = rerollComment('', {
+        thing,
+        now: isBuiltin(meta) ? undefined : new Date(meta.createdAt),
+        pageDate: date,
+        weather: activePage?.weather,
+        mood: activePage?.mood,
+        recentComments: [...pageRecent, ...recentComments],
+        library: others,
+      })
+    }
+
     return {
       id: uid(),
       kind: 'sticker',
@@ -366,6 +410,7 @@ export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Pr
       y: sy + rand(-8, 8),
       rot: rand(-6, 6),
       scale: 1,
+      ...(comment ? { comment } : {}),
     }
   }
 
@@ -720,24 +765,13 @@ export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Pr
       )}
 
       {sheet === 'library' && (
-        <Sheet title="我的贴纸" onClose={() => setSheet(null)}>
-          {library.length === 0 ? (
-            <div className="empty-note">还没有贴纸，拍一张照片就有啦</div>
-          ) : (
-            <div className="lib-grid">
-              {library.map((s, i) => (
-                <button
-                  key={s.imgId}
-                  className="lib-cell"
-                  style={cssVars({ '--i': Math.min(i, 11) })}
-                  onClick={() => addFromLibrary(s)}
-                >
-                  <StickerImg imgId={s.imgId} />
-                </button>
-              ))}
-            </div>
-          )}
-        </Sheet>
+        <LibraryPickerSheet
+          library={library}
+          filter={libFilter}
+          onFilter={setLibFilter}
+          onPick={addFromLibrary}
+          onClose={() => setSheet(null)}
+        />
       )}
 
       {sheet === 'tip' && selected?.kind === 'tip' && (
@@ -816,5 +850,85 @@ function Tool({ icon, label, onClick, primary }: { icon: ReactNode; label: strin
       <span>{icon}</span>
       {label}
     </button>
+  )
+}
+
+function LibraryPickerSheet({
+  library,
+  filter,
+  onFilter,
+  onPick,
+  onClose,
+}: {
+  library: StickerMeta[]
+  filter: string
+  onFilter: (next: string) => void
+  onPick: (s: StickerMeta) => void
+  onClose: () => void
+}) {
+  const userCount = library.filter((s) => !isBuiltin(s)).length
+  const builtinCount = library.filter(isBuiltin).length
+  const cats = [...new Set(library.map((s) => s.category).filter(Boolean))] as Category[]
+
+  const activeFilter =
+    (filter === 'src:mine' && userCount === 0) ||
+    (filter === 'src:builtin' && builtinCount === 0) ||
+    (!filter.startsWith('src:') && filter !== 'all' && !cats.includes(filter as Category))
+      ? 'all'
+      : filter
+
+  const shown =
+    activeFilter === 'all'
+      ? library
+      : activeFilter === 'src:mine'
+        ? library.filter((s) => !isBuiltin(s))
+        : activeFilter === 'src:builtin'
+          ? library.filter(isBuiltin)
+          : library.filter((s) => s.category === activeFilter)
+
+  return (
+    <Sheet title="选择贴纸" onClose={onClose}>
+      {library.length === 0 ? (
+        <div className="empty-note">还没有贴纸，拍一张照片就有啦</div>
+      ) : (
+        <>
+          <div className="chips stk-editor-chips">
+            <button className={activeFilter === 'all' ? 'on' : ''} onClick={() => onFilter('all')}>
+              全部
+            </button>
+            {userCount > 0 && (
+              <button className={activeFilter === 'src:mine' ? 'on' : ''} onClick={() => onFilter('src:mine')}>
+                我拍的
+              </button>
+            )}
+            {builtinCount > 0 && (
+              <button className={activeFilter === 'src:builtin' ? 'on' : ''} onClick={() => onFilter('src:builtin')}>
+                内置
+              </button>
+            )}
+            {cats.length > 0 && <i className="stk-chip-sep" aria-hidden="true" />}
+            {cats.map((c) => (
+              <button key={c} className={activeFilter === c ? 'on' : ''} onClick={() => onFilter(c)}>
+                <ThingIcon thing={{ name: '', category: c }} size={13} />
+                {CATEGORY_NAME[c] ?? c}
+              </button>
+            ))}
+          </div>
+          <div className="lib-grid stk-editor-grid" key={activeFilter}>
+            {shown.map((s, i) => (
+              <button
+                key={s.imgId}
+                className="lib-cell stk-editor-cell"
+                style={cssVars({ '--i': Math.min(i, 11) })}
+                onClick={() => onPick(s)}
+              >
+                <StickerImg imgId={s.imgId} />
+                {s.label && <em>{s.label}</em>}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </Sheet>
   )
 }

@@ -1,0 +1,1105 @@
+/* ==========================================================================
+   拾光便签查看页（Viewer）—— 紧凑标本徽章 + 放大的手账便签纸卡主角
+   全部使用独立 .sview / .sview-* 命名空间，不污染全局 styles.css
+   ========================================================================== */
+
+.sview {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: var(--vvt, 0px);
+  height: var(--vvh, 100%);
+  max-width: 560px;
+  margin: 0 auto;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  isolation: isolate;
+  background-color: #f3e7d6;
+  background-image:
+    radial-gradient(circle at 50% 17%, rgba(255, 252, 245, 0.88) 0%, rgba(255, 248, 236, 0.35) 38%, rgba(243, 231, 214, 0) 72%),
+    radial-gradient(circle at 14% 84%, rgba(229, 143, 107, 0.14) 0%, rgba(229, 143, 107, 0) 52%),
+    radial-gradient(circle at 88% 76%, rgba(168, 220, 207, 0.18) 0%, rgba(168, 220, 207, 0) 50%),
+    radial-gradient(circle at 10px 10px, rgba(138, 112, 88, 0.13) 1px, transparent 1.3px),
+    linear-gradient(rgba(138, 112, 88, 0.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(138, 112, 88, 0.055) 1px, transparent 1px);
+  background-size:
+    100% 100%,
+    100% 100%,
+    100% 100%,
+    20px 20px,
+    20px 20px,
+    20px 20px;
+  animation: sview-fade-in 0.24s ease-out;
+}
+
+@media (min-width: 561px) {
+  .sview {
+    box-shadow: 0 0 44px rgba(74, 52, 32, 0.18);
+  }
+}
+
+.sview.closing {
+  animation: sview-fade-out 0.22s ease-in forwards;
+}
+
+.sview.closing .sview-stage {
+  animation: sview-stage-out 0.21s ease-in forwards;
+}
+
+.sview.closing .sview-stack {
+  animation: sview-card-out 0.22s ease-in forwards;
+}
+
+@keyframes sview-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes sview-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes sview-stage-out {
+  to {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.92);
+  }
+}
+
+@keyframes sview-card-out {
+  to {
+    opacity: 0;
+    transform: translateY(28px) scale(0.97);
+  }
+}
+
+/* ---------- 顶部手账语境栏 ---------- */
+
+.sview-top {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: calc(8px + var(--safe-t)) 16px 4px;
+  min-height: calc(46px + var(--safe-t));
+  animation: sview-drop 0.36s var(--out) backwards;
+}
+
+@keyframes sview-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+}
+
+.sview-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 12px 5px 9px;
+  border-radius: 999px;
+  background: rgba(255, 250, 242, 0.76);
+  border: 1px solid rgba(186, 158, 128, 0.34);
+  box-shadow: 0 2px 8px rgba(80, 50, 20, 0.05);
+  color: var(--ink);
+  pointer-events: none;
+}
+
+.sview-brand-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(229, 143, 107, 0.16);
+  color: var(--accent);
+}
+
+.sview-brand-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+}
+
+.sview-brand-sep {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: rgba(154, 134, 116, 0.55);
+}
+
+.sview-brand-date {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--sub);
+}
+
+.sview-close {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 250, 242, 0.88);
+  border: 1.2px solid rgba(186, 158, 128, 0.42);
+  box-shadow: 0 3px 10px rgba(80, 50, 20, 0.09);
+  color: var(--ink);
+  animation: sview-pop 0.4s var(--spring) 0.08s backwards;
+  transition:
+    transform 0.22s var(--spring),
+    background-color 0.2s;
+}
+
+.sview-close:active {
+  transform: scale(0.86) rotate(90deg);
+  background: #fff;
+}
+
+@keyframes sview-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.65);
+  }
+}
+
+/* ---------- 顶部紧凑物品标本区（145px ~ 175px，编辑时自动折叠） ---------- */
+
+.sview-stage {
+  flex: 0 0 auto;
+  height: 166px;
+  padding: 2px 18px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition:
+    height 0.28s var(--out),
+    padding 0.28s var(--out),
+    gap 0.28s var(--out);
+}
+
+.sview-specimen {
+  position: relative;
+  width: 124px;
+  height: 124px;
+  flex: none;
+  perspective: 620px;
+  touch-action: none;
+  cursor: grab;
+  animation: sview-specimen-in 0.48s var(--spring) 0.04s backwards;
+  transition:
+    width 0.28s var(--out),
+    height 0.28s var(--out);
+}
+
+.sview-specimen:active {
+  cursor: grabbing;
+}
+
+@keyframes sview-specimen-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.76) rotate(-5deg);
+  }
+}
+
+.sview-pedestal {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 32px;
+  background: linear-gradient(155deg, #fffdf8 0%, #f9efe0 100%);
+  border: 1.5px solid rgba(190, 162, 130, 0.48);
+  box-shadow:
+    0 10px 22px rgba(80, 50, 20, 0.11),
+    0 2px 5px rgba(80, 50, 20, 0.06),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.9);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-style: preserve-3d;
+  transform: rotateY(calc(var(--tx, 0) * 16deg)) rotateX(calc(var(--ty, 0) * -14deg));
+  transition:
+    transform 0.42s var(--spring),
+    border-radius 0.28s var(--out);
+  overflow: hidden;
+}
+
+.sview-specimen.tilting .sview-pedestal {
+  transition: transform 0.07s linear;
+}
+
+/* 标本内圈虚线压痕 */
+.sview-pedestal::before {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  border-radius: 25px;
+  border: 1.2px dashed rgba(162, 136, 108, 0.42);
+  pointer-events: none;
+}
+
+/* 标本台微反光层 */
+.sview-pedestal-glint {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    circle at calc(50% + var(--tx, 0) * 32%) calc(38% + var(--ty, 0) * 32%),
+    rgba(255, 255, 255, 0.72) 0%,
+    rgba(255, 255, 255, 0) 62%
+  );
+  opacity: 0.72;
+}
+
+/* 标本台四角微星点装饰 */
+.sview-pedestal-corner {
+  position: absolute;
+  top: 10px;
+  right: 11px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(229, 143, 107, 0.34);
+  pointer-events: none;
+}
+
+.sview-float {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  padding: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: sview-float 3.4s ease-in-out infinite alternate;
+}
+
+@keyframes sview-float {
+  from {
+    transform: translateY(2px) rotate(-1.6deg);
+  }
+  to {
+    transform: translateY(-3.5px) rotate(1.8deg);
+  }
+}
+
+.sview-sticker-img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 112px;
+  max-height: 112px;
+  object-fit: contain;
+  filter:
+    drop-shadow(0 5px 10px rgba(74, 48, 24, 0.22))
+    drop-shadow(0 1.5px 2px rgba(74, 48, 24, 0.14));
+  pointer-events: none;
+  transition:
+    max-width 0.28s var(--out),
+    max-height 0.28s var(--out),
+    transform 0.25s var(--spring);
+}
+
+.sview-specimen.bouncing .sview-sticker-img {
+  transform: scale(1.09) rotate(4deg);
+}
+
+.sview-sticker-ph {
+  width: 68px;
+  height: 68px;
+  border-radius: 18px;
+  background: rgba(154, 134, 116, 0.12);
+}
+
+/* 紧凑物品信息胶囊条 */
+.sview-pills {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 100%;
+  animation: sview-rise 0.42s var(--out) 0.1s backwards;
+}
+
+.sview-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background: rgba(255, 251, 244, 0.88);
+  border: 1px solid rgba(190, 162, 130, 0.42);
+  box-shadow: 0 2px 6px rgba(80, 50, 20, 0.05);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.sview-pill.name {
+  font-weight: 700;
+  padding-left: 9px;
+}
+
+.sview-pill.sub {
+  color: #7d6756;
+  font-weight: 500;
+  background: rgba(255, 249, 240, 0.72);
+}
+
+.sview-pill.builtin {
+  color: #b5613e;
+  background: rgba(255, 237, 214, 0.86);
+  border-color: rgba(229, 143, 107, 0.38);
+}
+
+.sview-pill-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #e58f6b;
+}
+
+/* 编辑态或超矮视口（软键盘升起时）：自动将标本区折叠为横向紧凑栏，给输入框让出充足空间 */
+.sview.is-editing .sview-stage {
+  height: 70px;
+  flex-direction: row;
+  justify-content: flex-start;
+  padding: 0 18px 6px;
+  gap: 12px;
+}
+
+.sview.is-editing .sview-specimen {
+  width: 58px;
+  height: 58px;
+}
+
+.sview.is-editing .sview-pedestal {
+  border-radius: 18px;
+}
+
+.sview.is-editing .sview-pedestal::before {
+  inset: 4px;
+  border-radius: 14px;
+}
+
+.sview.is-editing .sview-pedestal-corner {
+  display: none;
+}
+
+.sview.is-editing .sview-sticker-img {
+  max-width: 46px;
+  max-height: 46px;
+}
+
+.sview.is-editing .sview-pills {
+  justify-content: flex-start;
+  flex: 1;
+  min-width: 0;
+}
+
+/* ---------- 放大的手账便签纸卡主角区（占屏 60%+） ---------- */
+
+.sview-stack {
+  --p-bg: #fffaf2;
+  --p-back: #f5ead9;
+  --p-border: #e5d5be;
+  --p-ink: #4a382c;
+  --p-sub: #957f6c;
+  --p-accent: #d97b54;
+  --p-accent-soft: rgba(217, 123, 84, 0.13);
+  --p-stamp: #c86843;
+  --p-rule: rgba(212, 192, 166, 0.48);
+
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin: 6px 16px calc(14px + var(--safe-b));
+  display: flex;
+  flex-direction: column;
+  animation: sview-card-in 0.46s var(--out) 0.06s backwards;
+}
+
+@keyframes sview-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(26px) scale(0.97);
+  }
+}
+
+@keyframes sview-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* 五款信笺主题变量 */
+.sview-stack.paper-grid {
+  --p-bg: #fffaf2;
+  --p-back: #f5e9d7;
+  --p-border: #e5d5be;
+  --p-ink: #4a382c;
+  --p-sub: #947e6b;
+  --p-accent: #d97b54;
+  --p-accent-soft: rgba(217, 123, 84, 0.13);
+  --p-stamp: #c96a44;
+  --p-rule: rgba(214, 194, 168, 0.46);
+}
+
+.sview-stack.paper-line {
+  --p-bg: #fffdf8;
+  --p-back: #f6ede0;
+  --p-border: #e4d6c0;
+  --p-ink: #463528;
+  --p-sub: #917c68;
+  --p-accent: #c98635;
+  --p-accent-soft: rgba(201, 134, 53, 0.14);
+  --p-stamp: #b87324;
+  --p-rule: rgba(212, 193, 166, 0.56);
+}
+
+.sview-stack.paper-pink {
+  --p-bg: #fef4f5;
+  --p-back: #f7e3e6;
+  --p-border: #edd0d5;
+  --p-ink: #55353b;
+  --p-sub: #9c757d;
+  --p-accent: #d26f80;
+  --p-accent-soft: rgba(210, 111, 128, 0.14);
+  --p-stamp: #c15c6e;
+  --p-rule: rgba(233, 190, 198, 0.5);
+}
+
+.sview-stack.paper-kraft {
+  --p-bg: #f0dfc6;
+  --p-back: #e2cba8;
+  --p-border: #d4ba93;
+  --p-ink: #3e2b1c;
+  --p-sub: #7b6047;
+  --p-accent: #b5603c;
+  --p-accent-soft: rgba(181, 96, 60, 0.15);
+  --p-stamp: #a54e2c;
+  --p-rule: rgba(175, 143, 104, 0.42);
+}
+
+.sview-stack.paper-mint {
+  --p-bg: #f3faf7;
+  --p-back: #dfefe9;
+  --p-border: #cae2da;
+  --p-ink: #2f453e;
+  --p-sub: #6b8a80;
+  --p-accent: #479483;
+  --p-accent-soft: rgba(71, 148, 131, 0.14);
+  --p-stamp: #3a8272;
+  --p-rule: rgba(169, 209, 197, 0.5);
+}
+
+/* 叠纸底层衬页（营造手账纸叠层次） */
+.sview-card-back {
+  position: absolute;
+  inset: 3px -2px -4px 3px;
+  border-radius: 24px;
+  background: var(--p-back);
+  border: 1.2px solid var(--p-border);
+  transform: rotate(1.35deg);
+  box-shadow: 0 8px 22px rgba(74, 48, 24, 0.08);
+  pointer-events: none;
+  z-index: 0;
+  transition:
+    background-color 0.3s,
+    border-color 0.3s;
+}
+
+/* 顶部居中斜贴和纸胶带（~90x23px，带锯齿撕边与花纹） */
+.sview-washi-wrap {
+  position: absolute;
+  top: -10px;
+  left: 50%;
+  transform: translateX(-50%) rotate(-2.1deg);
+  z-index: 4;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 3px rgba(74, 48, 24, 0.14));
+}
+
+.sview-washi {
+  display: block;
+  width: 90px;
+  height: 22px;
+  opacity: 0.88;
+  clip-path: polygon(
+    0% 0%,
+    100% 0%,
+    97.2% 17%,
+    100% 34%,
+    97.2% 50%,
+    100% 67%,
+    97.2% 84%,
+    100% 100%,
+    0% 100%,
+    2.8% 84%,
+    0% 67%,
+    2.8% 50%,
+    0% 34%,
+    2.8% 17%
+  );
+  background-color: rgba(235, 155, 120, 0.76);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 252, 245, 0.42) 0 5px,
+    transparent 5px 10px
+  );
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  transition: background 0.3s;
+}
+
+.paper-line .sview-washi {
+  background-color: rgba(242, 193, 108, 0.78);
+  background-image:
+    radial-gradient(circle at 5px 5px, rgba(255, 253, 246, 0.65) 1.6px, transparent 2px),
+    radial-gradient(circle at 13px 13px, rgba(255, 253, 246, 0.55) 1.6px, transparent 2px);
+  background-size: 16px 16px;
+}
+
+.paper-pink .sview-washi {
+  background-color: rgba(241, 165, 178, 0.78);
+  background-image:
+    linear-gradient(90deg, rgba(255, 250, 251, 0.42) 50%, transparent 50%),
+    linear-gradient(rgba(255, 250, 251, 0.42) 50%, transparent 50%);
+  background-size: 12px 12px;
+}
+
+.paper-kraft .sview-washi {
+  background-color: rgba(139, 178, 154, 0.82);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 250, 238, 0.36) 0 4px,
+    transparent 4px 9px
+  );
+}
+
+.paper-mint .sview-washi {
+  background-color: rgba(128, 198, 182, 0.78);
+  background-image: repeating-linear-gradient(
+    45deg,
+    rgba(255, 253, 245, 0.46) 0 5px,
+    transparent 5px 10px
+  );
+}
+
+/* 主便签纸卡 */
+.sview-card {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 23px;
+  background-color: var(--p-bg);
+  border: 1.5px solid var(--p-border);
+  box-shadow:
+    0 14px 32px rgba(74, 48, 24, 0.12),
+    0 2px 6px rgba(74, 48, 24, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.78);
+  color: var(--p-ink);
+  overflow: hidden;
+  transition:
+    background-color 0.3s,
+    border-color 0.3s,
+    color 0.3s;
+}
+
+/* ---------- 便签抬头栏 + 邮戳印章 + 信纸切换点 ---------- */
+
+.sview-card-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 16px 18px 10px;
+  border-bottom: 1.2px dashed var(--p-border);
+}
+
+.sview-head-left {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.sview-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.7px;
+  color: var(--p-accent);
+}
+
+.sview-kicker-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--p-accent-soft);
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.8px;
+}
+
+/* 5 个信笺切换圆点 */
+.sview-swatches {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 2px;
+}
+
+.sview-swatch {
+  position: relative;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(120, 92, 66, 0.28);
+  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.75);
+  transition:
+    transform 0.22s var(--spring),
+    box-shadow 0.2s,
+    border-color 0.2s;
+}
+
+.sview-swatch:active {
+  transform: scale(0.86);
+}
+
+.sview-swatch.on {
+  transform: scale(1.14);
+  border-color: var(--p-accent);
+  box-shadow:
+    0 0 0 2px var(--p-bg),
+    0 0 0 3.6px var(--p-accent);
+}
+
+.sview-swatch-grid {
+  background: linear-gradient(135deg, #fffaf2 55%, #e58f6b 55%);
+}
+
+.sview-swatch-line {
+  background: linear-gradient(135deg, #fffdf7 55%, #e6b455 55%);
+}
+
+.sview-swatch-pink {
+  background: linear-gradient(135deg, #fdeef0 55%, #e48b9b 55%);
+}
+
+.sview-swatch-kraft {
+  background: linear-gradient(135deg, #e7cfa9 55%, #7ea98e 55%);
+}
+
+.sview-swatch-mint {
+  background: linear-gradient(135deg, #e8f7f2 55%, #65b5a3 55%);
+}
+
+.sview-paper-label {
+  font-size: 11px;
+  color: var(--p-sub);
+  margin-left: 2px;
+  font-weight: 500;
+}
+
+/* 右侧手账邮戳印章 */
+.sview-stamp {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 10px;
+  border: 1.5px dashed var(--p-stamp);
+  background: var(--p-accent-soft);
+  color: var(--p-stamp);
+  transform: rotate(1.8deg);
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.36);
+}
+
+.sview-stamp-date {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.15;
+}
+
+.sview-stamp-date b {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+}
+
+.sview-stamp-date small {
+  font-size: 10px;
+  opacity: 0.82;
+  font-weight: 600;
+}
+
+.sview-stamp-icons {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding-left: 5px;
+  border-left: 1px dashed rgba(180, 110, 80, 0.35);
+}
+
+.sview.is-editing .sview-card-head {
+  padding: 11px 16px 8px;
+}
+
+/* ---------- 便签正文区（纹理纸面 + 超大引号 + 手写大字） ---------- */
+
+.sview-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 18px 22px 14px;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 五款信笺底纹 */
+.paper-grid .sview-body {
+  background-image:
+    linear-gradient(var(--p-rule) 1px, transparent 1px),
+    linear-gradient(90deg, var(--p-rule) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+.paper-line .sview-body {
+  background-image:
+    linear-gradient(90deg, transparent 16px, rgba(224, 148, 128, 0.28) 16px, rgba(224, 148, 128, 0.28) 17px, transparent 17px),
+    linear-gradient(transparent 35px, var(--p-rule) 35px);
+  background-size:
+    100% 100%,
+    100% 36px;
+}
+
+.paper-pink .sview-body {
+  background-image:
+    linear-gradient(var(--p-rule) 1px, transparent 1px),
+    linear-gradient(90deg, var(--p-rule) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.paper-kraft .sview-body {
+  background-image: radial-gradient(circle at 9px 9px, var(--p-rule) 1.25px, transparent 1.65px);
+  background-size: 18px 18px;
+}
+
+.paper-mint .sview-body {
+  background-image:
+    radial-gradient(circle at 10px 10px, var(--p-rule) 1.2px, transparent 1.6px),
+    linear-gradient(var(--p-rule) 0.6px, transparent 0.6px);
+  background-size:
+    20px 20px,
+    100% 40px;
+}
+
+/* 评语展示画幅（在可滚容器内安全居中：短句居中，长句可滚） */
+.sview-quote-frame {
+  position: relative;
+  margin: auto 0;
+  padding: 12px 10px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  cursor: text;
+}
+
+.sview-qmark {
+  font-size: 46px;
+  line-height: 0.75;
+  color: var(--p-accent);
+  opacity: 0.3;
+  user-select: none;
+  pointer-events: none;
+}
+
+.sview-qmark.open {
+  align-self: flex-start;
+  margin: 0 0 4px -2px;
+}
+
+.sview-qmark.close {
+  align-self: flex-end;
+  margin: 6px -2px 0 0;
+}
+
+.sview-quote {
+  margin: 0;
+  max-width: 100%;
+  padding: 2px 8px;
+  font-size: var(--quote-size, 23.5px);
+  font-weight: 600;
+  line-height: 1.8;
+  letter-spacing: 0.4px;
+  color: var(--p-ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.sview-quote .type-caret {
+  background: var(--p-accent);
+}
+
+/* 空白未写 tips 时的手写邀请卡 */
+.sview-empty-prompt {
+  margin: auto 0;
+  width: 100%;
+  padding: 26px 18px;
+  border-radius: 18px;
+  border: 1.5px dashed var(--p-border);
+  background: rgba(255, 255, 255, 0.36);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  text-align: center;
+  color: var(--p-sub);
+  transition:
+    transform 0.2s var(--spring),
+    border-color 0.2s,
+    background-color 0.2s;
+}
+
+.sview-empty-prompt:active {
+  transform: scale(0.98);
+  border-color: var(--p-accent);
+  background: rgba(255, 255, 255, 0.58);
+}
+
+.sview-empty-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--p-accent-soft);
+  color: var(--p-accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sview-empty-text {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.65;
+  font-weight: 600;
+  color: var(--p-sub);
+}
+
+/* 底部星芒分割花饰 */
+.sview-ornament {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 68%;
+  max-width: 210px;
+  margin-top: 14px;
+  color: var(--p-accent);
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.sview-ornament::before,
+.sview-ornament::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, currentColor, transparent);
+}
+
+/* ---------- 行内编辑态（无缝手写信笺输入框） ---------- */
+
+.sview-edit-box {
+  flex: 1;
+  min-height: 110px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sview-textarea {
+  flex: 1;
+  width: 100%;
+  min-height: 96px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 1.6px solid var(--p-accent);
+  background: rgba(255, 255, 255, 0.68);
+  box-shadow: inset 0 2px 6px rgba(74, 48, 24, 0.04);
+  color: var(--p-ink);
+  font-size: 21px;
+  font-weight: 600;
+  line-height: 1.72;
+  letter-spacing: 0.3px;
+  resize: none;
+  outline: none;
+}
+
+.sview-textarea::placeholder {
+  color: var(--p-sub);
+  opacity: 0.72;
+}
+
+.sview-edit-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sview-counter {
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--p-sub);
+  font-weight: 600;
+}
+
+.sview-counter.near {
+  color: var(--p-accent);
+}
+
+.sview-edit-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sview-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 36px;
+  padding: 0 15px;
+  border-radius: 999px;
+  font-size: 13.5px;
+  font-weight: 700;
+  border: 1.3px solid var(--p-border);
+  background: rgba(255, 255, 255, 0.78);
+  color: var(--p-ink);
+  transition:
+    transform 0.2s var(--spring),
+    background-color 0.2s,
+    border-color 0.2s,
+    opacity 0.2s;
+}
+
+.sview-pill-btn:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+.sview-pill-btn.primary {
+  background: var(--p-accent);
+  border-color: var(--p-accent);
+  color: #fffdf9;
+  box-shadow: 0 3px 10px rgba(180, 95, 60, 0.24);
+}
+
+/* ---------- 纸卡底部操作工具栏 ---------- */
+
+.sview-toolbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 16px 14px;
+  border-top: 1px solid rgba(190, 162, 130, 0.28);
+  background: linear-gradient(to bottom, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.42));
+}
+
+.sview-action {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.82);
+  border: 1.3px solid var(--p-border);
+  box-shadow: 0 2px 6px rgba(74, 48, 24, 0.06);
+  color: var(--p-ink);
+  font-size: 13.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  transition:
+    transform 0.22s var(--spring),
+    background-color 0.2s,
+    border-color 0.2s,
+    opacity 0.2s;
+}
+
+.sview-action:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+.sview-action.accent {
+  background: var(--p-accent-soft);
+  border-color: rgba(217, 123, 84, 0.36);
+  color: var(--p-stamp);
+}
+
+.sview-dice {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 小高度屏幕兜底适配 */
+@media (max-height: 620px) {
+  .sview-stage {
+    height: 126px;
+    gap: 5px;
+  }
+  .sview-specimen {
+    width: 92px;
+    height: 92px;
+  }
+  .sview-pedestal {
+    border-radius: 26px;
+  }
+  .sview-sticker-img {
+    max-width: 80px;
+    max-height: 80px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sview-float {
+    animation: none !important;
+  }
+}
