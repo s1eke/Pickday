@@ -124,6 +124,8 @@ export function LockScreen({ onUnlock }: { onUnlock: () => void }) {
   const [shaking, setShaking] = useState(false)
   const [checking, setChecking] = useState(false)
   const [attempts, setAttempts] = useState(0)
+  const pinRef = useRef('')
+  const checkingRef = useRef(false)
   const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
@@ -134,6 +136,7 @@ export function LockScreen({ onUnlock }: { onUnlock: () => void }) {
 
   const submitPin = useCallback(
     async (candidate: string) => {
+      checkingRef.current = true
       setChecking(true)
       try {
         const ok = await verifyPin(candidate)
@@ -142,17 +145,23 @@ export function LockScreen({ onUnlock }: { onUnlock: () => void }) {
           onUnlock()
           return
         }
-        setAttempts((n) => n + 1)
+        const nextAttempts = attempts + 1
+        setAttempts(nextAttempts)
         setShaking(true)
-        setError(attempts + 1 >= 5 ? '多次密码错误，请仔细回想您设置的数字密码' : '密码不对，请再试一次')
+        setError(nextAttempts >= 5 ? '多次密码错误，请仔细回想您设置的数字密码' : '密码不对，请再试一次')
+        if (resetTimerRef.current) clearTimeout(resetTimerRef.current)
         resetTimerRef.current = setTimeout(() => {
           setShaking(false)
+          pinRef.current = ''
           setPin('')
+          checkingRef.current = false
           setChecking(false)
         }, 420)
       } catch {
         setError('校验失败，请重试')
+        pinRef.current = ''
         setPin('')
+        checkingRef.current = false
         setChecking(false)
       }
     },
@@ -161,31 +170,33 @@ export function LockScreen({ onUnlock }: { onUnlock: () => void }) {
 
   const handleDigit = useCallback(
     (d: string) => {
-      if (checking) return
+      if (checkingRef.current) return
+      if (pinRef.current.length >= pinLen) return
       setError('')
-      setPin((prev) => {
-        if (prev.length >= pinLen) return prev
-        const next = prev + d
-        if (next.length === pinLen) {
-          void submitPin(next)
-        }
-        return next
-      })
+      const next = pinRef.current + d
+      pinRef.current = next
+      setPin(next)
+      if (next.length === pinLen) {
+        void submitPin(next)
+      }
     },
-    [checking, pinLen, submitPin],
+    [pinLen, submitPin],
   )
 
   const handleBackspace = useCallback(() => {
-    if (checking) return
+    if (checkingRef.current) return
     setError('')
-    setPin((prev) => prev.slice(0, -1))
-  }, [checking])
+    const next = pinRef.current.slice(0, -1)
+    pinRef.current = next
+    setPin(next)
+  }, [])
 
   const handleClear = useCallback(() => {
-    if (checking) return
+    if (checkingRef.current) return
     setError('')
+    pinRef.current = ''
     setPin('')
-  }, [checking])
+  }, [])
 
   // 桌面/外接键盘支持数字输入
   useEffect(() => {
@@ -256,6 +267,13 @@ export function PrivacyLockSettingsSheet({
   const [error, setError] = useState('')
   const [shaking, setShaking] = useState(false)
   const [busy, setBusy] = useState(false)
+  const mismatchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (mismatchTimerRef.current) clearTimeout(mismatchTimerRef.current)
+    }
+  }, [])
 
   const currentExpectedLen =
     flow === 'change-verify' || flow === 'disable-verify' ? (cfg.pinLength === 6 ? 6 : 4) : pinLen
@@ -263,7 +281,8 @@ export function PrivacyLockSettingsSheet({
   const triggerMismatch = (msg: string) => {
     setError(msg)
     setShaking(true)
-    setTimeout(() => {
+    if (mismatchTimerRef.current) clearTimeout(mismatchTimerRef.current)
+    mismatchTimerRef.current = setTimeout(() => {
       setShaking(false)
       setPin('')
       setBusy(false)
