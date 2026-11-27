@@ -1,4 +1,5 @@
 import groovy.json.JsonSlurper
+import java.util.Properties
 
 apply plugin: 'com.android.application'
 
@@ -69,6 +70,32 @@ def resolveAppVersion = {
 
 def appVersion = resolveAppVersion()
 
+// Release 签名配置：优先读取 android/keystore.properties，其次支持环境变量（便于 CI）
+def keystoreProps = new Properties()
+def keystorePropsFile = rootProject.file('keystore.properties')
+if (keystorePropsFile.exists()) {
+    keystorePropsFile.withInputStream { stream ->
+        keystoreProps.load(stream)
+    }
+}
+
+def releaseStoreFilePath = (keystoreProps.getProperty('storeFile') ?: System.getenv('PICKDAY_KEYSTORE_PATH') ?: '').trim()
+def releaseStorePassword = (keystoreProps.getProperty('storePassword') ?: System.getenv('PICKDAY_STORE_PASSWORD') ?: '').trim()
+def releaseKeyAlias = (keystoreProps.getProperty('keyAlias') ?: System.getenv('PICKDAY_KEY_ALIAS') ?: '').trim()
+def releaseKeyPassword = (keystoreProps.getProperty('keyPassword') ?: System.getenv('PICKDAY_KEY_PASSWORD') ?: '').trim()
+
+def releaseStoreFileObj = null
+if (releaseStoreFilePath) {
+    def candidate = new File(releaseStoreFilePath)
+    releaseStoreFileObj = candidate.isAbsolute() ? candidate : rootProject.file(releaseStoreFilePath)
+}
+
+def hasReleaseSigning = releaseStoreFileObj != null &&
+    releaseStoreFileObj.exists() &&
+    !releaseStorePassword.isEmpty() &&
+    !releaseKeyAlias.isEmpty() &&
+    !releaseKeyPassword.isEmpty()
+
 android {
     namespace = "app.pickday.journal"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -85,8 +112,24 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        if (hasReleaseSigning) {
+            release {
+                storeFile releaseStoreFileObj
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+                enableV1Signing true
+                enableV2Signing true
+                enableV3Signing true
+            }
+        }
+    }
     buildTypes {
         release {
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

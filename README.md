@@ -41,8 +41,10 @@ npm run preview    # 预览打包结果（Service Worker 只在打包后生效�
 构建前可运行环境自检，自动探测本机工具链：
 
 ```bash
-npm run doctor     # 检查 JDK 21 与 Android SDK 路径及来源（支持 --json）
-npm run apk        # 打包网页 -> cap sync -> gradle assembleDebug -> 复制到 release/
+npm run doctor        # 检查 JDK 21 与 Android SDK 路径及来源（支持 --json）
+npm run keystore:init # 首次构建前生成本地 Release 签名密钥（android/pickday-release.jks + android/keystore.properties）
+npm run apk           # 打包网页 -> cap sync -> gradle assembleRelease -> 签名校验并复制到 release/pickday-release.apk
+npm run apk:debug     # 构建调试包 -> 复制到 release/pickday-debug.apk
 ```
 
 `scripts/toolchain.mjs` 采用跨平台、与项目无关的统一探测顺序（Linux / WSL / macOS / Windows / CI 通用）：
@@ -54,7 +56,11 @@ npm run apk        # 打包网页 -> cap sync -> gradle assembleDebug -> 复制�
   4. **PATH 回退**：通过 `java -XshowSettings:properties -version` 解析 `java.home` 并校验版本与 `javac`。
 - **Android SDK 探测**：优先读取 `ANDROID_HOME`、`ANDROID_SDK_ROOT`、`android/local.properties`，否则查找各系统标准路径（`~/Android/Sdk`、`~/.local/share/android-sdk`、`~/Library/Android/sdk`、`%LOCALAPPDATA%\Android\Sdk`、`/opt/android-sdk`）。
 
-产物在 `release/pickday-debug.apk`（原始文件在 `android/app/build/outputs/apk/debug/app-debug.apk`），可以直接 `adb install` 或传到手机上安装。
+正式签名产物在 `release/pickday-release.apk`（原始文件在 `android/app/build/outputs/apk/release/app-release.apk`），调试包在 `release/pickday-debug.apk`，可以直接 `adb install` 或传到手机上安装。
+
+> **签名密钥说明**：
+> - `android/pickday-release.jks` 与 `android/keystore.properties` 均已被 `.gitignore` 忽略，**切勿提交到 Git**，并请离线妥善备份；也支持通过环境变量 `PICKDAY_KEYSTORE_PATH`、`PICKDAY_STORE_PASSWORD`、`PICKDAY_KEY_ALIAS`、`PICKDAY_KEY_PASSWORD` 注入（格式参考 `android/keystore.properties.example`）。
+> - 如果手机上之前装过 `pickday-debug.apk`，首次切换安装正式签名的 `pickday-release.apk` 前，请先在应用内「我的 → 导出备份」，卸载旧调试版后再安装正式版并恢复备份；之后同一证书签名的版本均支持直接覆盖升级。
 
 其他命令：
 
@@ -63,9 +69,6 @@ npm run cap:sync   # 只打包网页并同步进 android 工程
 npm run android    # 同步后用 Android Studio 打开工程
 npm run icons      # 重新生成 PWA / Android 的图标和启动图
 ```
-
-要发布正式版，在 Android Studio 里用 Build → Generate Signed App Bundle / APK 生成签名包，
-或自行在 `android/app/build.gradle` 里配置 `signingConfigs` 后运行 `./gradlew assembleRelease`。
 
 APK 里模型、中文词表和 WASM 都打包在本地，装上之后完全不需要联网。
 

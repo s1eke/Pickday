@@ -14,7 +14,10 @@
     "icons": "node scripts/gen-icons.mjs",
     "cap:sync": "npm run build && cap sync android",
     "android": "npm run cap:sync && cap open android",
-    "apk": "node scripts/build-apk.mjs"
+    "keystore:init": "node scripts/init-keystore.mjs",
+    "apk": "node scripts/build-apk.mjs",
+    "apk:release": "node scripts/build-apk.mjs --release",
+    "apk:debug": "node scripts/build-apk.mjs --debug"
   },
   "dependencies": {
     "@capacitor/app": "^8.1.2",
