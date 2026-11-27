@@ -2,6 +2,32 @@ export type PaperKind = 'grid' | 'dot' | 'line' | 'plain' | 'kraft' | 'pink'
 export type TipStyle = 'tape' | 'bubble' | 'tag' | 'hand' | 'stamp'
 export type DecoGroup = 'tape' | 'clip' | 'stamp' | 'accent'
 
+export const WEATHER_KEYS = [
+  'sunny',
+  'partly-cloudy',
+  'cloudy',
+  'rainy',
+  'stormy',
+  'snowy',
+  'foggy',
+  'rainbow',
+] as const
+export type WeatherKey = (typeof WEATHER_KEYS)[number]
+
+export const MOOD_KEYS = [
+  'happy',
+  'loved',
+  'cool',
+  'yummy',
+  'sleepy',
+  'yawn',
+  'sad',
+  'angry',
+  'sick',
+  'mindblown',
+] as const
+export type MoodKey = (typeof MOOD_KEYS)[number]
+
 /** 手账页的逻辑尺寸（所有坐标都用这个单位，显示时整体缩放） */
 export const PAGE_W = 360
 export const PAGE_H = 600
@@ -30,8 +56,6 @@ export interface StickerItem extends BaseItem {
   comment?: string
   /** 是否为纯拼贴装饰贴纸（画布单击直接选中移动/旋转，不弹评语详情页） */
   decorative?: boolean
-  /** 历史遗留的原图 ID（旧数据备份与清理兼容保留，不再写入或展示） */
-  photoId?: string
 }
 
 export interface TipItem extends BaseItem {
@@ -60,8 +84,8 @@ export interface Page {
   /** YYYY-MM-DD，一天一页 */
   date: string
   paper: PaperKind
-  weather: string
-  mood: string
+  weather: WeatherKey
+  mood: MoodKey
   /** 数组顺序即层级，越靠后越在上面 */
   items: Item[]
   updatedAt: number
@@ -73,8 +97,6 @@ export interface StickerMeta {
   /** 图片像素尺寸 */
   w: number
   h: number
-  /** 历史遗留的原图 ID（旧数据备份与清理兼容保留，不再写入或展示） */
-  photoId?: string
   label?: string
   category?: string
   /** 主体视觉特征紧凑向量（Int8 Base64），用于个人贴纸记忆 k-NN 检索 */

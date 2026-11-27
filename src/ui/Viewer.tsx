@@ -10,7 +10,7 @@ import { useImageUrl } from '../lib/images'
 import { shareFile } from '../lib/platform'
 import { canvasToBlob } from '../lib/render'
 import { TIP_FONT } from '../lib/tipstyle'
-import type { StickerItem, StickerMeta } from '../lib/types'
+import type { MoodKey, StickerItem, StickerMeta, WeatherKey } from '../lib/types'
 import { toast } from './common'
 import { TypeText, cssVars, flash, spin, useClosing, useTilt } from './fx'
 import { Icon, MoodIcon, ThingIcon, WeatherIcon } from './icons'
@@ -22,8 +22,8 @@ interface Props {
   meta?: StickerMeta
   library: StickerMeta[]
   pageDate?: string
-  weather?: string
-  mood?: string
+  weather?: WeatherKey
+  mood?: MoodKey
   recentComments?: string[]
   onChange: (comment: string) => void
   onPinComment?: (comment: string) => void
@@ -203,18 +203,7 @@ export function Viewer({
     const text = comment.trim()
     if (!text) return
     try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(text)
-      } else {
-        const ta = document.createElement('textarea')
-        ta.value = text
-        ta.style.position = 'fixed'
-        ta.style.opacity = '0'
-        document.body.appendChild(ta)
-        ta.select()
-        document.execCommand('copy')
-        document.body.removeChild(ta)
-      }
+      await navigator.clipboard.writeText(text)
       toast('已复制便签')
     } catch {
       toast('复制失败，请稍后再试')

@@ -25,7 +25,7 @@ import type { Thing } from '../ai/taxonomy'
 import { useBack } from '../lib/backstack'
 import { cnDate, dateKey } from '../lib/dates'
 import { resolvePhotoTime } from '../lib/exif'
-import type { StickerMeta } from '../lib/types'
+import type { MoodKey, StickerMeta, WeatherKey } from '../lib/types'
 import { MaskEditor } from './MaskEditor'
 import type { MaskBox } from './MaskEditor'
 import './capture-extra.css'
@@ -34,8 +34,6 @@ import { Icon, ScanFrameSvg, ThingIcon } from './icons'
 
 export interface CaptureResult {
   blob: Blob
-  /** 旧版原图字段（保留兼容，现直接展示所选样式的贴纸大图） */
-  photo?: Blob | null
   w: number
   h: number
   style: StickerStyle
@@ -51,8 +49,8 @@ interface Props {
   photo: Blob
   library: StickerMeta[]
   pageDate?: string
-  weather?: string
-  mood?: string
+  weather?: WeatherKey
+  mood?: MoodKey
   recentComments?: string[]
   /** 批量队列中的当前序号（从 0 开始） */
   queueIndex?: number
@@ -398,7 +396,6 @@ export function CaptureSheet({
           : null
       onDone({
         blob,
-        photo: null,
         w: sticker.canvas.width,
         h: sticker.canvas.height,
         style: work.current!.res.ok ? style : 'polaroid',

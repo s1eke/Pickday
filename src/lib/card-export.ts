@@ -3,6 +3,7 @@ import { moodSvgDataUrl, weatherSvgDataUrl } from '../ui/icons'
 import { cnDate, pad2, weekday } from './dates'
 import { imageElement } from './images'
 import { TIP_FONT } from './tipstyle'
+import type { MoodKey, WeatherKey } from './types'
 
 export type ViewerPaper = 'grid' | 'line' | 'pink' | 'kraft' | 'mint'
 
@@ -12,8 +13,8 @@ export interface StickerCardOptions {
   comment: string
   paper: ViewerPaper
   pageDate?: string
-  weather?: string
-  mood?: string
+  weather?: WeatherKey
+  mood?: MoodKey
   capturedAt?: Date | null
 }
 

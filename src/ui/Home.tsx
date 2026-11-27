@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { cnDate, dateKey, friendlyDate, monthCells, pad2, parseKey, weekday } from '../lib/dates'
 import { isIOS, isNative, isStandalone } from '../lib/platform'
 import { canvasToBlob, renderPage } from '../lib/render'
-import { getThumb, loadLibrary, saveThumb } from '../lib/store'
+import { getThumb, saveThumb } from '../lib/store'
 import type { Page, StickerMeta } from '../lib/types'
 import { AppLogo } from './Logo'
 import { CollectionExportSheet } from './CollectionExportSheet'
@@ -19,8 +19,6 @@ import {
   WEATHER_KEYS,
   WEATHER_LABELS,
   WeatherIcon,
-  normalizeMood,
-  normalizeWeather,
 } from './icons'
 import type { MoodKey, WeatherKey } from './icons'
 
@@ -233,7 +231,7 @@ function MemoryCard({
 
 interface Props {
   pages: Page[]
-  library?: StickerMeta[]
+  library: StickerMeta[]
   onOpen: (date: string) => void
   onCapture: () => void
   onOpenReader?: (date?: string) => void
@@ -244,32 +242,16 @@ export function Home({ pages, library, onOpen, onCapture, onOpenReader }: Props)
   const byDate = useMemo(() => new Map(pages.map((p) => [p.date, p])), [pages])
   const todayPage = byDate.get(today)
   const todayThumb = useThumb(todayPage)
-  const [fallbackLib, setFallbackLib] = useState<StickerMeta[]>([])
 
-  // 若父组件暂未透传 library，自动兜底读取本地贴纸库，确保贴纸名搜索与月报常客完整可用
-  useEffect(() => {
-    if (library !== undefined) return
-    let alive = true
-    loadLibrary()
-      .then((list) => {
-        if (alive) setFallbackLib(list)
-      })
-      .catch(() => undefined)
-    return () => {
-      alive = false
-    }
-  }, [library, pages.length])
-
-  const effectiveLibrary = library ?? fallbackLib
   const labelByImgId = useMemo(() => {
     const map = new Map<string, string>()
-    for (const meta of effectiveLibrary) {
+    for (const meta of library) {
       if (meta?.imgId && meta.label?.trim()) {
         map.set(meta.imgId, meta.label.trim().toLowerCase())
       }
     }
     return map
-  }, [effectiveLibrary])
+  }, [library])
 
   const [ym, setYm] = useState(() => {
     const d = new Date()
@@ -352,9 +334,9 @@ export function Home({ pages, library, onOpen, onCapture, onOpenReader }: Props)
   const filteredPages = useMemo(() => {
     if (!isFiltering) return pages
     return pages.filter((p) => {
-      const mk = normalizeMood(p.mood)
+      const mk: MoodKey = MOOD_LABELS[p.mood] ? p.mood : 'happy'
       if (moodFilter && mk !== moodFilter) return false
-      const wk = normalizeWeather(p.weather)
+      const wk: WeatherKey = WEATHER_LABELS[p.weather] ? p.weather : 'sunny'
       if (weatherFilter && wk !== weatherFilter) return false
 
       if (!normalizedQuery) return true
@@ -687,7 +669,7 @@ export function Home({ pages, library, onOpen, onCapture, onOpenReader }: Props)
           year={ym.y}
           month={ym.m + 1}
           pages={pages}
-          library={effectiveLibrary}
+          library={library}
           onClose={() => setPosterOpen(false)}
         />
       )}
@@ -704,7 +686,7 @@ export function Home({ pages, library, onOpen, onCapture, onOpenReader }: Props)
       {localReaderOpen && !onOpenReader && (
         <FlipbookReader
           pages={pages}
-          library={effectiveLibrary}
+          library={library}
           onEditPage={(date) => {
             setLocalReaderOpen(false)
             onOpen(date)

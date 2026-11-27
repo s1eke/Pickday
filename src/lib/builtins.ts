@@ -211,9 +211,6 @@ export function getBuiltinImageUrl(imgId: string): string | null {
   return imageUrlById.get(imgId) ?? null
 }
 
-/** @deprecated 请改用 getBuiltinImageUrl */
-export const getBuiltinSvgDataUrl = getBuiltinImageUrl
-
 export async function renderBuiltinPngBlob(imgId: string, maxSide = 512): Promise<Blob | null> {
   const url = getBuiltinImageUrl(imgId)
   if (!url || typeof document === 'undefined') return null
