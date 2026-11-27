@@ -61,6 +61,10 @@ export interface StickerMeta {
   category?: string
   /** 主体视觉特征紧凑向量（Int8 Base64），用于个人贴纸记忆 k-NN 检索 */
   embed?: string
+  /** 是否为内置精选贴纸 */
+  builtin?: boolean
+  /** 预设默认评语 */
+  defaultComment?: string
   createdAt: number
 }
 

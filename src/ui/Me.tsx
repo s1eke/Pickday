@@ -1,5 +1,6 @@
 // 我的：统计、安装指引、备份
 import { useEffect, useRef, useState } from 'react'
+import { isBuiltinId } from '../lib/builtins'
 import { dateKey } from '../lib/dates'
 import { canPromptInstall, isIOS, isNative, isStandalone, onInstallChange, promptInstall, shareFile } from '../lib/platform'
 import { exportBackup, importBackup } from '../lib/store'
@@ -16,6 +17,7 @@ export function Me({ pages, library, onChange }: { pages: Page[]; library: Stick
   const fileRef = useRef<HTMLInputElement>(null)
   useEffect(() => onInstallChange(() => force((n) => n + 1)), [])
 
+  const userStickers = library.filter((s) => !s.builtin && !isBuiltinId(s.imgId))
   const comments = pages.reduce((n, p) => n + p.items.filter((i) => i.kind === 'sticker' && i.comment).length, 0)
 
   const doExport = async () => {
@@ -64,9 +66,9 @@ export function Me({ pages, library, onChange }: { pages: Page[]; library: Stick
         </div>
         <div>
           <b>
-            <CountUp value={library.length} />
+            <CountUp value={userStickers.length} />
           </b>
-          <span>张贴纸</span>
+          <span>张自制贴纸</span>
         </div>
         <div>
           <b>

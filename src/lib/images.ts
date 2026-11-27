@@ -1,13 +1,18 @@
 import { useEffect, useState } from 'react'
+import { getBuiltinSvgDataUrl, isBuiltinId } from './builtins'
 import { getImage } from './store'
 
-// imgId -> objectURL，整个会话内复用
+// imgId -> objectURL / dataURL，整个会话内复用
 const urlCache = new Map<string, Promise<string | null>>()
 
 export function imageUrl(id: string): Promise<string | null> {
   let p = urlCache.get(id)
   if (!p) {
-    p = getImage(id).then((b) => (b ? URL.createObjectURL(b) : null))
+    if (isBuiltinId(id)) {
+      p = Promise.resolve(getBuiltinSvgDataUrl(id))
+    } else {
+      p = getImage(id).then((b) => (b ? URL.createObjectURL(b) : null))
+    }
     urlCache.set(id, p)
   }
   return p
@@ -19,11 +24,21 @@ export function primeImageUrl(id: string, blob: Blob) {
 }
 
 export function useImageUrl(id: string | undefined): string | null {
-  const [url, setUrl] = useState<string | null>(null)
+  const [url, setUrl] = useState<string | null>(() => (id && isBuiltinId(id) ? getBuiltinSvgDataUrl(id) : null))
   useEffect(() => {
     let alive = true
+    if (!id) {
+      setUrl(null)
+      return
+    }
+    if (isBuiltinId(id)) {
+      const builtinUrl = getBuiltinSvgDataUrl(id)
+      urlCache.set(id, Promise.resolve(builtinUrl))
+      setUrl(builtinUrl)
+      return
+    }
     setUrl(null)
-    if (id) imageUrl(id).then((u) => alive && setUrl(u))
+    imageUrl(id).then((u) => alive && setUrl(u))
     return () => {
       alive = false
     }
@@ -43,7 +58,10 @@ export function imageElement(id: string): Promise<HTMLImageElement | null> {
           if (!url) return resolve(null)
           const img = new Image()
           img.onload = () => resolve(img)
-          img.onerror = () => resolve(null)
+          img.onerror = () => {
+            elCache.delete(id)
+            resolve(null)
+          }
           img.src = url
         }),
     )
