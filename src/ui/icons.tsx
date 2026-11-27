@@ -14,6 +14,11 @@ export type IconName =
   | 'chevron-left'
   | 'chevron-right'
   | 'undo'
+  | 'redo'
+  | 'flip-h'
+  | 'pen'
+  | 'pin'
+  | 'sparkles'
   | 'share'
   | 'edit'
   | 'search'
@@ -294,6 +299,113 @@ export function Icon({ name, size = 20, active = false, className }: IconProps):
             strokeWidth={sw}
             strokeLinecap="round"
           />
+        </svg>
+      )
+
+    case 'redo':
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+          <path
+            d="M15.5 5.5L19.5 9.3L15.5 13.1"
+            stroke="currentColor"
+            strokeWidth={sw}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M18.8 9.3H10.4C7.14 9.3 4.5 11.85 4.5 15C4.5 17.6 6.3 19.2 9.2 19.5"
+            stroke="currentColor"
+            strokeWidth={sw}
+            strokeLinecap="round"
+          />
+        </svg>
+      )
+
+    case 'flip-h':
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+          <path
+            d="M12 4.2V19.8"
+            stroke="currentColor"
+            strokeWidth={1.65}
+            strokeLinecap="round"
+            strokeDasharray="2 2.4"
+          />
+          <path
+            d="M9.2 6.8L4.2 17.2H9.2V6.8Z"
+            fill="currentColor"
+            fillOpacity={active ? 0.32 : 0.18}
+            stroke="currentColor"
+            strokeWidth={sw}
+            strokeLinejoin="round"
+          />
+          <path
+            d="M14.8 6.8L19.8 17.2H14.8V6.8Z"
+            stroke="currentColor"
+            strokeWidth={sw}
+            strokeLinejoin="round"
+          />
+        </svg>
+      )
+
+    case 'pen':
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+          <path
+            d="M15.8 4.2L19.8 8.2L10.3 17.7L5.1 19L6.4 13.8L15.8 4.2Z"
+            fill="currentColor"
+            fillOpacity={fillAlpha}
+            stroke="currentColor"
+            strokeWidth={sw}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <path d="M13.6 6.4L17.6 10.4" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" />
+          <path
+            d="M5.2 19C7.6 20 10.2 18.6 12.6 19.4C14.8 20.1 17.2 19.6 19.2 18.6"
+            stroke="currentColor"
+            strokeWidth={1.6}
+            strokeLinecap="round"
+          />
+        </svg>
+      )
+
+    case 'pin':
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+          <path
+            d="M14.8 4.4L19.6 9.2L17.4 11.4L15.4 11L12.6 13.8L13.2 16.4L11.8 17.8L6.2 12.2L7.6 10.8L10.2 11.4L13 8.6L12.6 6.6L14.8 4.4Z"
+            fill="currentColor"
+            fillOpacity={fillAlpha}
+            stroke="currentColor"
+            strokeWidth={sw}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <path d="M9 15L4.6 19.4" stroke="currentColor" strokeWidth={sw} strokeLinecap="round" />
+        </svg>
+      )
+
+    case 'sparkles':
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+          <path
+            d="M11 3.8L12.6 8.4L17.2 10L12.6 11.6L11 16.2L9.4 11.6L4.8 10L9.4 8.4L11 3.8Z"
+            fill="currentColor"
+            fillOpacity={active ? 0.32 : 0.18}
+            stroke="currentColor"
+            strokeWidth={sw}
+            strokeLinejoin="round"
+          />
+          <path
+            d="M18.2 13.6L19 15.8L21.2 16.6L19 17.4L18.2 19.6L17.4 17.4L15.2 16.6L17.4 15.8L18.2 13.6Z"
+            fill="currentColor"
+            fillOpacity={active ? 0.3 : 0.16}
+            stroke="currentColor"
+            strokeWidth={1.45}
+            strokeLinejoin="round"
+          />
+          <path d="M18.4 4.4V7.2M17 5.8H19.8" stroke="currentColor" strokeWidth={1.55} strokeLinecap="round" />
         </svg>
       )
 

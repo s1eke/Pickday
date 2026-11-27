@@ -4,7 +4,7 @@ import { cnDate, weekday } from './dates'
 import { imageElement } from './images'
 import { PAPERS, TIP_FONT, tipSpec } from './tipstyle'
 import { PAGE_H, PAGE_W } from './types'
-import type { Page, TipItem } from './types'
+import type { Page, StrokeItem, TipItem } from './types'
 
 const svgImgCache = new Map<string, Promise<HTMLImageElement | null>>()
 
@@ -146,6 +146,58 @@ function drawTip(ctx: CanvasRenderingContext2D, tip: TipItem, pxScale: number) {
   ctx.restore()
 }
 
+/** 将自由画笔点列转为平滑二次中点贝塞尔 SVG 路径（与 Canvas 导出同源） */
+export function strokePathD(points: [number, number][]): string {
+  const n = points.length
+  if (n === 0) return ''
+  const [x0, y0] = points[0]
+  if (n === 1) return `M ${x0} ${y0} L ${x0 + 0.01} ${y0}`
+  if (n === 2) return `M ${x0} ${y0} L ${points[1][0]} ${points[1][1]}`
+  let d = `M ${x0} ${y0}`
+  for (let i = 1; i < n - 1; i++) {
+    const [cx, cy] = points[i]
+    const [nx, ny] = points[i + 1]
+    const mx = (cx + nx) / 2
+    const my = (cy + ny) / 2
+    d += ` Q ${cx} ${cy} ${mx} ${my}`
+  }
+  const [lx, ly] = points[n - 1]
+  return `${d} L ${lx} ${ly}`
+}
+
+function drawStroke(ctx: CanvasRenderingContext2D, stroke: StrokeItem) {
+  const pts = stroke.points
+  if (!pts.length) return
+  ctx.save()
+  if (stroke.x || stroke.y) ctx.translate(stroke.x, stroke.y)
+  if (stroke.rot) ctx.rotate((stroke.rot * Math.PI) / 180)
+  if (stroke.scale !== 1) ctx.scale(stroke.scale, stroke.scale)
+
+  ctx.lineCap = 'round'
+  ctx.lineJoin = 'round'
+  ctx.lineWidth = stroke.width
+  ctx.strokeStyle = stroke.color
+  ctx.globalAlpha = stroke.pen === 'highlighter' ? 0.36 : 0.92
+
+  ctx.beginPath()
+  ctx.moveTo(pts[0][0], pts[0][1])
+  if (pts.length === 1) {
+    ctx.lineTo(pts[0][0] + 0.01, pts[0][1])
+  } else if (pts.length === 2) {
+    ctx.lineTo(pts[1][0], pts[1][1])
+  } else {
+    for (let i = 1; i < pts.length - 1; i++) {
+      const mx = (pts[i][0] + pts[i + 1][0]) / 2
+      const my = (pts[i][1] + pts[i + 1][1]) / 2
+      ctx.quadraticCurveTo(pts[i][0], pts[i][1], mx, my)
+    }
+    const last = pts[pts.length - 1]
+    ctx.lineTo(last[0], last[1])
+  }
+  ctx.stroke()
+  ctx.restore()
+}
+
 export async function renderPage(page: Page, pxScale = 3): Promise<HTMLCanvasElement> {
   const canvas = document.createElement('canvas')
   canvas.width = Math.round(PAGE_W * pxScale)
@@ -161,12 +213,16 @@ export async function renderPage(page: Page, pxScale = 3): Promise<HTMLCanvasEle
       drawTip(ctx, it, pxScale)
       continue
     }
+    if (it.kind === 'stroke') {
+      drawStroke(ctx, it)
+      continue
+    }
     const img = await imageElement(it.imgId)
     if (!img) continue
     ctx.save()
     ctx.translate(it.x, it.y)
     ctx.rotate((it.rot * Math.PI) / 180)
-    ctx.scale(it.scale, it.scale)
+    ctx.scale(it.flipX ? -it.scale : it.scale, it.scale)
     ctx.shadowColor = 'rgba(80,50,20,.3)'
     ctx.shadowBlur = 3 * pxScale * it.scale
     ctx.shadowOffsetY = 1.5 * pxScale * it.scale

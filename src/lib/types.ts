@@ -22,6 +22,8 @@ export interface StickerItem extends BaseItem {
   /** scale = 1 时的尺寸 */
   w: number
   h: number
+  /** 是否水平镜像翻转 */
+  flipX?: boolean
   /** 评语：点开贴纸时显示在图片下面 */
   comment?: string
   /** 是否为纯拼贴装饰贴纸（画布单击直接选中移动/旋转，不弹评语详情页） */
@@ -39,7 +41,16 @@ export interface TipItem extends BaseItem {
   anchor?: string
 }
 
-export type Item = StickerItem | TipItem
+export interface StrokeItem extends BaseItem {
+  kind: 'stroke'
+  /** 逻辑画布坐标点列表 [x, y][] */
+  points: [number, number][]
+  color: string
+  width: number
+  pen: 'pen' | 'highlighter'
+}
+
+export type Item = StickerItem | TipItem | StrokeItem
 
 export interface Page {
   /** YYYY-MM-DD，一天一页 */
