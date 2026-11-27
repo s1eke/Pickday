@@ -30,10 +30,17 @@ import {
   normalizeWeather,
 } from './icons'
 import './stickers.css'
+import {
+  DECO_GROUP_LABELS,
+  DECO_GROUP_ORDER,
+  DecoGroupIcon,
+  isDecoMeta,
+} from './Stickers'
+import type { DecoGroup, DecoMeta } from './Stickers'
 import { Viewer } from './Viewer'
 
-type RichStickerMeta = StickerMeta & { builtin?: boolean; defaultComment?: string }
-const isBuiltin = (s: StickerMeta) => Boolean((s as RichStickerMeta).builtin || s.imgId.startsWith('builtin:'))
+type DecoStickerItem = StickerItem & { decorative?: boolean }
+const isDecoItem = (it: StickerItem) => Boolean((it as DecoStickerItem).decorative || it.imgId.startsWith('builtin:'))
 
 // 新贴纸依次落在这些位置，避免全叠在一起
 const SLOTS: [number, number][] = [
@@ -148,7 +155,7 @@ export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Pr
       setPage(p)
       setLibrary(lib)
       if (initialSticker) {
-        const st = stickerFromMeta(initialSticker, p.items, 170, { page: p, lib })
+        const st = stickerFromMeta(initialSticker, p.items, undefined, { page: p, lib })
         const delay = 220 + Math.min(p.items.length, 10) * 55
         introDelay.current.set(st.id, delay)
         land(st, delay)
@@ -355,8 +362,12 @@ export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Pr
       const now = Date.now()
       const isDouble = lastTap.current.id === g.id && now - lastTap.current.t < 380
       lastTap.current = { id: g.id, t: now }
-      if (g.start.kind === 'sticker') setViewing(g.id) // 点一下贴纸：看大图和评语
-      else if (isDouble) setSheet('tip')
+      if (g.start.kind === 'sticker') {
+        // 实拍主角贴纸点一下看大图与评语；手账装饰贴纸保持选中，直接拖动/旋转缩放/调层级
+        if (!isDecoItem(g.start)) setViewing(g.id)
+      } else if (isDouble) {
+        setSheet('tip')
+      }
     }
   }
 
@@ -364,43 +375,49 @@ export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Pr
   function stickerFromMeta(
     meta: StickerMeta,
     existing: Item[],
-    maxSide = 170,
+    maxSide?: number,
     ctx?: { page?: Page | null; lib?: StickerMeta[] },
   ): StickerItem {
-    const f = maxSide / Math.max(meta.w, meta.h)
+    const deco = isDecoMeta(meta)
+    const decoMax = (meta as DecoMeta).defaultSize ?? 112
+    const targetMax = deco ? decoMax : (maxSide ?? 170)
+    const f = targetMax / Math.max(meta.w, meta.h)
     const n = existing.filter((it) => it.kind === 'sticker').length
     const [sx, sy] = SLOTS[n % SLOTS.length]
 
-    const activePage = ctx?.page !== undefined ? ctx.page : pageRef.current
-    const activeLib = ctx?.lib ?? library
+    let comment: string | undefined
+    if (!deco) {
+      const activePage = ctx?.page !== undefined ? ctx.page : pageRef.current
+      const activeLib = ctx?.lib ?? library
 
-    let comment = (meta as RichStickerMeta).defaultComment?.trim() || undefined
-    if (!comment && (meta.label || meta.category)) {
-      const thing = meta.label
-        ? meta.category && meta.category !== 'generic'
-          ? { name: meta.label, category: meta.category as Category }
-          : inferThingFromCustomName(meta.label, activeLib)
-        : meta.category && meta.category !== 'generic'
-          ? { name: CATEGORY_NAME[meta.category as Category] ?? '', category: meta.category as Category }
-          : null
-      const pageRecent: string[] = []
-      for (let i = existing.length - 1; i >= 0; i--) {
-        const it = existing[i]
-        if (it.kind === 'sticker' && it.comment?.trim()) pageRecent.push(it.comment.trim())
+      comment = (meta as DecoMeta).defaultComment?.trim() || undefined
+      if (!comment && (meta.label || meta.category)) {
+        const thing = meta.label
+          ? meta.category && meta.category !== 'generic'
+            ? { name: meta.label, category: meta.category as Category }
+            : inferThingFromCustomName(meta.label, activeLib)
+          : meta.category && meta.category !== 'generic'
+            ? { name: CATEGORY_NAME[meta.category as Category] ?? '', category: meta.category as Category }
+            : null
+        const pageRecent: string[] = []
+        for (let i = existing.length - 1; i >= 0; i--) {
+          const it = existing[i]
+          if (it.kind === 'sticker' && !isDecoItem(it) && it.comment?.trim()) pageRecent.push(it.comment.trim())
+        }
+        const others = activeLib.filter((s) => s.imgId !== meta.imgId && !isDecoMeta(s))
+        comment = rerollComment('', {
+          thing,
+          now: new Date(meta.createdAt),
+          pageDate: date,
+          weather: activePage?.weather,
+          mood: activePage?.mood,
+          recentComments: [...pageRecent, ...recentComments],
+          library: others,
+        })
       }
-      const others = activeLib.filter((s) => s.imgId !== meta.imgId && !isBuiltin(s))
-      comment = rerollComment('', {
-        thing,
-        now: isBuiltin(meta) ? undefined : new Date(meta.createdAt),
-        pageDate: date,
-        weather: activePage?.weather,
-        mood: activePage?.mood,
-        recentComments: [...pageRecent, ...recentComments],
-        library: others,
-      })
     }
 
-    return {
+    const item: DecoStickerItem = {
       id: uid(),
       kind: 'sticker',
       imgId: meta.imgId,
@@ -410,8 +427,10 @@ export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Pr
       y: sy + rand(-8, 8),
       rot: rand(-6, 6),
       scale: 1,
+      ...(deco ? { decorative: true } : {}),
       ...(comment ? { comment } : {}),
     }
+    return item
   }
 
   const onCaptureDone = async (r: CaptureResult) => {
@@ -470,7 +489,7 @@ export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Pr
   // ---------- 选中元素的操作 ----------
   const selected = page?.items.find((it) => it.id === sel) ?? null
   const viewedItem = viewing ? page?.items.find((it) => it.id === viewing) : null
-  const viewed = viewedItem?.kind === 'sticker' ? viewedItem : null
+  const viewed = viewedItem?.kind === 'sticker' && !isDecoItem(viewedItem) ? viewedItem : null
 
   const recentComments = useMemo(() => {
     const out: string[] = []
@@ -696,9 +715,9 @@ export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Pr
         <nav className="toolbar" key="selected">
           {selected.kind === 'tip' ? (
             <Tool icon={<Icon name="edit" size={21} />} label="编辑" onClick={() => setSheet('tip')} />
-          ) : (
+          ) : !isDecoItem(selected) ? (
             <Tool icon={<Icon name="search" size={21} />} label="查看" onClick={() => setViewing(selected.id)} />
-          )}
+          ) : null}
           <Tool icon={<Icon name="layer-up" size={21} />} label="上移" onClick={() => reorder(1)} />
           <Tool icon={<Icon name="layer-down" size={21} />} label="下移" onClick={() => reorder(-1)} />
           <Tool icon={<Icon name="copy" size={21} />} label="复制" onClick={duplicate} />
@@ -866,25 +885,41 @@ function LibraryPickerSheet({
   onPick: (s: StickerMeta) => void
   onClose: () => void
 }) {
-  const userCount = library.filter((s) => !isBuiltin(s)).length
-  const builtinCount = library.filter(isBuiltin).length
-  const cats = [...new Set(library.map((s) => s.category).filter(Boolean))] as Category[]
+  const userCount = library.filter((s) => !isDecoMeta(s)).length
+  const decoCount = library.filter(isDecoMeta).length
+
+  const userCats = [
+    ...new Set(
+      library
+        .filter((s) => !isDecoMeta(s))
+        .map((s) => s.category)
+        .filter(Boolean),
+    ),
+  ] as Category[]
+
+  const decoGroups = DECO_GROUP_ORDER.filter((g) =>
+    library.some((s) => isDecoMeta(s) && (s as DecoMeta).decoGroup === g),
+  )
 
   const activeFilter =
-    (filter === 'src:mine' && userCount === 0) ||
-    (filter === 'src:builtin' && builtinCount === 0) ||
-    (!filter.startsWith('src:') && filter !== 'all' && !cats.includes(filter as Category))
-      ? 'all'
-      : filter
+    filter === 'all' ||
+    (filter === 'src:mine' && userCount > 0) ||
+    (filter === 'src:deco' && decoCount > 0) ||
+    (filter.startsWith('deco:') && decoGroups.includes(filter.slice(5) as DecoGroup)) ||
+    (filter.startsWith('cat:') && userCats.includes(filter.slice(4) as Category))
+      ? filter
+      : 'all'
 
   const shown =
     activeFilter === 'all'
       ? library
       : activeFilter === 'src:mine'
-        ? library.filter((s) => !isBuiltin(s))
-        : activeFilter === 'src:builtin'
-          ? library.filter(isBuiltin)
-          : library.filter((s) => s.category === activeFilter)
+        ? library.filter((s) => !isDecoMeta(s))
+        : activeFilter === 'src:deco'
+          ? library.filter(isDecoMeta)
+          : activeFilter.startsWith('deco:')
+            ? library.filter((s) => isDecoMeta(s) && (s as DecoMeta).decoGroup === activeFilter.slice(5))
+            : library.filter((s) => !isDecoMeta(s) && s.category === activeFilter.slice(4))
 
   return (
     <Sheet title="选择贴纸" onClose={onClose}>
@@ -901,16 +936,30 @@ function LibraryPickerSheet({
                 我拍的
               </button>
             )}
-            {builtinCount > 0 && (
-              <button className={activeFilter === 'src:builtin' ? 'on' : ''} onClick={() => onFilter('src:builtin')}>
-                内置
+            {decoCount > 0 && (
+              <button className={activeFilter === 'src:deco' ? 'on' : ''} onClick={() => onFilter('src:deco')}>
+                装饰贴纸
               </button>
             )}
-            {cats.length > 0 && <i className="stk-chip-sep" aria-hidden="true" />}
-            {cats.map((c) => (
-              <button key={c} className={activeFilter === c ? 'on' : ''} onClick={() => onFilter(c)}>
+            {(userCats.length > 0 || decoGroups.length > 0) && <i className="stk-chip-sep" aria-hidden="true" />}
+            {userCats.map((c) => (
+              <button
+                key={'cat:' + c}
+                className={activeFilter === 'cat:' + c ? 'on' : ''}
+                onClick={() => onFilter('cat:' + c)}
+              >
                 <ThingIcon thing={{ name: '', category: c }} size={13} />
                 {CATEGORY_NAME[c] ?? c}
+              </button>
+            ))}
+            {decoGroups.map((g) => (
+              <button
+                key={'deco:' + g}
+                className={activeFilter === 'deco:' + g ? 'on' : ''}
+                onClick={() => onFilter('deco:' + g)}
+              >
+                <DecoGroupIcon group={g} size={13} />
+                {DECO_GROUP_LABELS[g]}
               </button>
             ))}
           </div>
