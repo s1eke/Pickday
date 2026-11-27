@@ -1,0 +1,538 @@
+/* 首页扩展样式：月报入口、随手翻一页/那年今日记忆卡、检索与筛选、分页加载、月报海报弹层 */
+
+/* ---------- 日历头部：本月总结按钮 ---------- */
+.cal-head.has-summary {
+  gap: 8px;
+}
+.cal-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.cal-nav b {
+  min-width: 96px;
+  text-align: center;
+  font-size: 15px;
+  white-space: nowrap;
+}
+.cal-head .cal-summary-btn {
+  width: auto;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 15px;
+  background: rgba(229, 143, 107, 0.14);
+  border: 1px solid rgba(229, 143, 107, 0.34);
+  color: #c2653f;
+  font-size: 12.5px;
+  font-weight: 700;
+  gap: 4px;
+  white-space: nowrap;
+  flex: none;
+  transition:
+    transform 0.2s var(--spring),
+    background-color 0.2s;
+}
+.cal-head .cal-summary-btn:active {
+  transform: scale(0.93);
+  background: rgba(229, 143, 107, 0.24);
+}
+
+/* ---------- 记忆卡片（那年今日 / 随手翻一页） ---------- */
+.memory-card {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  margin: 0 16px 14px;
+  padding: 12px 12px 12px 14px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #fffaf2 0%, #fff1df 100%);
+  border: 1px solid var(--line);
+  box-shadow: 0 1px 0 rgba(80, 50, 20, 0.05);
+}
+.memory-card.anniversary {
+  background: linear-gradient(135deg, #fff5ea 0%, #ffe6d2 100%);
+  border-color: rgba(229, 143, 107, 0.42);
+}
+.memory-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+}
+.memory-thumb {
+  width: 50px;
+  height: 82px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #fff;
+  flex: none;
+  display: grid;
+  place-items: center;
+  transform: rotate(-2.5deg);
+  box-shadow: 0 2px 6px rgba(80, 50, 20, 0.15);
+}
+.memory-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.memory-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.memory-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.memory-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(245, 184, 85, 0.24);
+  color: #9e6514;
+}
+.memory-card.anniversary .memory-badge {
+  background: var(--accent);
+  color: #fff;
+}
+.memory-ago {
+  font-size: 11.5px;
+  color: var(--accent);
+  font-weight: 600;
+}
+.memory-date {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.memory-snippet {
+  margin: 0;
+  font-size: 12.5px;
+  color: #7d6756;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.memory-shuffle {
+  flex: none;
+  align-self: center;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid var(--line);
+  color: #7d6756;
+  font-size: 11px;
+  font-weight: 600;
+  transition:
+    transform 0.2s var(--spring),
+    background-color 0.2s;
+}
+.memory-shuffle:active {
+  transform: scale(0.92);
+  background: #fff;
+}
+
+/* ---------- 最近的手账：标题 + 搜索 + 筛选 ---------- */
+.sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 8px 20px 8px;
+}
+.sec-head .sec-h {
+  margin: 0;
+}
+.sec-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--sub);
+}
+.sec-clear {
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 12.5px;
+  padding: 2px 4px;
+}
+
+.home-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 16px 10px;
+}
+.home-search {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 19px;
+  background: var(--card);
+  border: 1.5px solid var(--line);
+  color: var(--sub);
+  transition: border-color 0.2s;
+}
+.home-search:focus-within {
+  border-color: var(--accent);
+  color: var(--ink);
+}
+.home-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  outline: none;
+  font-size: 13.5px;
+  color: var(--ink);
+}
+.home-search input::placeholder {
+  color: var(--sub);
+}
+.home-search input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+.home-search-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(154, 134, 116, 0.16);
+  color: var(--ink);
+  flex: none;
+}
+
+.home-weather-toggle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 38px;
+  padding: 0 11px;
+  border-radius: 19px;
+  background: var(--card);
+  border: 1.5px solid var(--line);
+  color: #7d6756;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.home-weather-toggle.on {
+  background: rgba(229, 143, 107, 0.14);
+  border-color: rgba(229, 143, 107, 0.45);
+  color: #c2653f;
+}
+
+.home-mood-chips {
+  display: flex;
+  gap: 7px;
+  overflow-x: auto;
+  padding: 0 16px 10px;
+  scrollbar-width: none;
+}
+.home-mood-chips::-webkit-scrollbar {
+  display: none;
+}
+.home-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 15px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  color: #7d6756;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition:
+    background-color 0.18s,
+    border-color 0.18s,
+    color 0.18s,
+    transform 0.18s var(--spring);
+}
+.home-chip:active {
+  transform: scale(0.94);
+}
+.home-chip.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+
+.home-empty-filter {
+  margin: 4px 16px 12px;
+  padding: 28px 16px;
+  border-radius: 18px;
+  background: var(--card);
+  border: 1px dashed var(--line);
+  text-align: center;
+  color: var(--sub);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.home-empty-filter p {
+  margin: 0;
+  font-size: 13.5px;
+}
+.home-empty-filter .btn.small,
+.poster-loading .btn.small {
+  margin-left: 0;
+}
+
+.home-load-more {
+  display: flex;
+  justify-content: center;
+  padding: 16px 16px 4px;
+}
+.home-load-more .btn {
+  min-width: 196px;
+  font-size: 13.5px;
+  color: #6f5a49;
+}
+
+/* ---------- 月报海报弹层 ---------- */
+.sheet:has(.poster-sheet) {
+  max-height: 88%;
+}
+.poster-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.poster-stats-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.poster-stat {
+  background: #fbf3e7;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 10px 6px;
+  text-align: center;
+}
+.poster-stat b {
+  display: block;
+  font-size: 22px;
+  line-height: 1.2;
+  color: var(--accent);
+}
+.poster-stat span {
+  font-size: 12px;
+  color: var(--sub);
+}
+
+.poster-live-card {
+  background: #fffdf8;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.poster-mood-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.poster-mood-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+}
+.poster-mood-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: 60px;
+  flex: none;
+  color: var(--ink);
+  font-weight: 600;
+}
+.poster-mood-track {
+  flex: 1;
+  height: 8px;
+  border-radius: 4px;
+  background: #f2e7d7;
+  overflow: hidden;
+}
+.poster-mood-track i {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--accent);
+}
+.poster-mood-val {
+  font-style: normal;
+  font-size: 12px;
+  color: var(--sub);
+  width: 34px;
+  text-align: right;
+  flex: none;
+}
+
+.poster-weather-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.poster-weather-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 12px;
+  background: #f8efe2;
+  color: #745e4d;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.poster-top-items {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 2px;
+  border-top: 1px dashed var(--line);
+}
+.poster-top-title {
+  font-size: 12px;
+  color: var(--sub);
+  font-weight: 600;
+  flex: none;
+}
+.poster-top-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.poster-top-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 13px;
+  background: #fff3e4;
+  border: 1px solid rgba(229, 143, 107, 0.28);
+  font-size: 12px;
+  color: var(--ink);
+}
+.poster-top-pill i {
+  font-style: normal;
+  color: var(--accent);
+  font-weight: 700;
+  font-size: 11px;
+}
+.poster-top-pill em {
+  font-style: normal;
+  color: var(--sub);
+  font-size: 11px;
+}
+.poster-top-thumb {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+}
+
+.poster-preview-wrap {
+  width: 100%;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #f6ecde;
+  border: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 220px;
+}
+.poster-preview-img {
+  width: 100%;
+  max-width: 340px;
+  height: auto;
+  display: block;
+  border-radius: 12px;
+  margin: 10px auto;
+  box-shadow: 0 6px 20px rgba(80, 50, 20, 0.16);
+}
+.poster-loading {
+  padding: 44px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  color: var(--sub);
+  font-size: 13px;
+}
+.poster-spinner {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 3px solid var(--line);
+  border-top-color: var(--accent);
+  animation: poster-spin 0.8s linear infinite;
+}
+@keyframes poster-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.poster-actions {
+  position: sticky;
+  bottom: 0;
+  padding-top: 4px;
+  background: linear-gradient(180deg, rgba(255, 250, 242, 0) 0%, var(--card) 26%);
+}
+
+@media (max-width: 360px) {
+  .cal-nav b {
+    min-width: 84px;
+    font-size: 14px;
+  }
+  .cal-head .cal-summary-btn {
+    padding: 0 9px;
+    font-size: 12px;
+  }
+  .memory-card {
+    padding: 10px 10px 10px 12px;
+  }
+}
