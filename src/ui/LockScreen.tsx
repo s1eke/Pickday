@@ -198,22 +198,28 @@ export function LockScreen({ onUnlock }: { onUnlock: () => void }) {
     setPin('')
   }, [])
 
-  // 桌面/外接键盘支持数字输入
+  // 桌面/外接键盘支持数字输入（捕获阶段拦截，防止底层已挂载的阅读器等监听 Escape/方向键）
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return
       if (e.key >= '0' && e.key <= '9') {
         e.preventDefault()
+        e.stopImmediatePropagation()
         handleDigit(e.key)
       } else if (e.key === 'Backspace') {
         e.preventDefault()
+        e.stopImmediatePropagation()
         handleBackspace()
       } else if (e.key === 'Escape') {
         e.preventDefault()
+        e.stopImmediatePropagation()
         handleClear()
+      } else {
+        e.stopImmediatePropagation()
       }
     }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
   }, [handleDigit, handleBackspace, handleClear])
 
   return (

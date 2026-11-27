@@ -130,6 +130,9 @@ export function App() {
   lockedRef.current = locked
   const lastActiveAtRef = useRef<number>(Date.now())
   const pendingWidgetActionRef = useRef<WidgetAction | null>(null)
+  const pendingSharedPhotosRef = useRef<Blob[] | null>(null)
+  const readerPushedHistoryRef = useRef(false)
+  const skipNextPopRef = useRef(false)
 
   const refresh = useCallback(async () => {
     await whenSaved()
@@ -200,13 +203,22 @@ export function App() {
   // 浏览器后退（含 Android 上 PWA 的返回键）：有弹层/翻页阅读器先关，否则从编辑页回到首页
   useEffect(() => {
     const onPop = () => {
+      if (skipNextPopRef.current) {
+        skipNextPopRef.current = false
+        return
+      }
       if (lockedRef.current) return
       if (inReader.current) {
         const hadNestedOverlay = backStackSize() > 1
         if (handleBack()) {
-          if (hadNestedOverlay) history.pushState({ reader: true }, '')
+          if (hadNestedOverlay) {
+            history.pushState({ reader: true }, '')
+          } else {
+            readerPushedHistoryRef.current = false
+          }
           return
         }
+        readerPushedHistoryRef.current = false
         setReaderDate(null)
         return
       }
@@ -233,6 +245,11 @@ export function App() {
         }
         if (handleBack()) return
         if (inReader.current) {
+          if (readerPushedHistoryRef.current) {
+            readerPushedHistoryRef.current = false
+            skipNextPopRef.current = true
+            history.back()
+          }
           setReaderDate(null)
           return
         }
@@ -264,16 +281,38 @@ export function App() {
     async (d?: string) => {
       const latest = await refresh()
       const target = d ?? latest[0]?.date ?? pagesRef.current[0]?.date ?? dateKey()
-      history.pushState({ reader: true }, '')
+      if (!readerPushedHistoryRef.current) {
+        history.pushState({ reader: true }, '')
+        readerPushedHistoryRef.current = true
+      }
       setReaderDate(target)
     },
     [refresh],
   )
 
+  const closeReader = useCallback(() => {
+    setReaderDate(null)
+    if (readerPushedHistoryRef.current) {
+      readerPushedHistoryRef.current = false
+      skipNextPopRef.current = true
+      history.back()
+    }
+  }, [])
+
   const handleReaderEditPage = useCallback(
     (d: string) => {
       setReaderDate(null)
       if (inEditor.current) {
+        if (readerPushedHistoryRef.current) {
+          readerPushedHistoryRef.current = false
+          skipNextPopRef.current = true
+          history.back()
+        }
+        setEditor({ date: d })
+        requestPersist()
+      } else if (readerPushedHistoryRef.current) {
+        readerPushedHistoryRef.current = false
+        history.replaceState({ editor: true }, '')
         setEditor({ date: d })
         requestPersist()
       } else {
@@ -304,21 +343,50 @@ export function App() {
     [refresh],
   )
 
-  // Android 桌面小组件 / 每日提醒点击直达动作（锁屏期间暂存，解锁后自动执行）
-  const runWidgetAction = useCallback(
-    (action: WidgetAction) => {
+  const openEditorClean = useCallback(
+    (route: EditorRoute) => {
       setReaderDate(null)
-      if (action === 'capture') {
-        if (inEditor.current) setEditor(null)
-        setPicker(true)
-      } else if (inEditor.current) {
-        setEditor({ date: dateKey() })
+      if (inEditor.current) {
+        if (readerPushedHistoryRef.current) {
+          readerPushedHistoryRef.current = false
+          skipNextPopRef.current = true
+          history.back()
+        }
+        setEditor(route)
+        requestPersist()
+      } else if (readerPushedHistoryRef.current) {
+        readerPushedHistoryRef.current = false
+        history.replaceState({ editor: true }, '')
+        setEditor(route)
         requestPersist()
       } else {
-        open({ date: dateKey() })
+        open(route)
       }
     },
     [open],
+  )
+
+  // Android 桌面小组件 / 每日提醒点击直达动作（锁屏期间暂存，解锁后自动执行）
+  const runWidgetAction = useCallback(
+    (action: WidgetAction) => {
+      if (action === 'capture') {
+        closeReader()
+        if (inEditor.current) setEditor(null)
+        setPicker(true)
+      } else {
+        openEditorClean({ date: dateKey() })
+      }
+    },
+    [closeReader, openEditorClean],
+  )
+
+  const runSharedImages = useCallback(
+    (photos: Blob[]) => {
+      if (photos.length === 0) return
+      setPicker(false)
+      openEditorClean({ date: dateKey(), photos })
+    },
+    [openEditorClean],
   )
 
   useEffect(() => {
@@ -331,29 +399,33 @@ export function App() {
     })
   }, [runWidgetAction])
 
+  // Android 系统分享导入（ACTION_SEND / ACTION_SEND_MULTIPLE）：锁屏期间暂存，解锁后进入今天的手账
   useEffect(() => {
-    if (!locked && pendingWidgetActionRef.current) {
+    return listenSharedImages((photos) => {
+      if (photos.length === 0) return
+      if (lockedRef.current) {
+        pendingSharedPhotosRef.current = [...(pendingSharedPhotosRef.current ?? []), ...photos]
+        return
+      }
+      runSharedImages(photos)
+    })
+  }, [runSharedImages])
+
+  useEffect(() => {
+    if (locked) return
+    if (pendingSharedPhotosRef.current && pendingSharedPhotosRef.current.length > 0) {
+      const photos = pendingSharedPhotosRef.current
+      pendingSharedPhotosRef.current = null
+      pendingWidgetActionRef.current = null
+      runSharedImages(photos)
+      return
+    }
+    if (pendingWidgetActionRef.current) {
       const action = pendingWidgetActionRef.current
       pendingWidgetActionRef.current = null
       runWidgetAction(action)
     }
-  }, [locked, runWidgetAction])
-
-  // Android 系统分享导入（ACTION_SEND / ACTION_SEND_MULTIPLE）：直接进入今天的手账并打开 CaptureSheet 队列
-  useEffect(() => {
-    return listenSharedImages((photos) => {
-      if (photos.length === 0) return
-      const today = dateKey()
-      setPicker(false)
-      setReaderDate(null)
-      if (inEditor.current) {
-        setEditor({ date: today, photos })
-        requestPersist()
-      } else {
-        open({ date: today, photos })
-      }
-    })
-  }, [open])
+  }, [locked, runSharedImages, runWidgetAction])
 
   const capture = async (source: 'camera' | 'album') => {
     setPicker(false)
@@ -488,7 +560,7 @@ export function App() {
             initialDate={readerDate}
             onEditPage={handleReaderEditPage}
             onUpdateComment={handleReaderUpdateComment}
-            onClose={() => setReaderDate(null)}
+            onClose={closeReader}
           />
         )}
       </div>

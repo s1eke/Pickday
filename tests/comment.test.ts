@@ -1,10 +1,15 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
+  COMMENT_PERSONAS,
   aggregateTopConcepts,
   generateComment,
+  generatePageSummary,
+  getCommentPersona,
   getEligibleBodyTemplates,
   inferThingFromCustomName,
   rerollComment,
+  setCommentPersona,
+  type CommentPersona,
 } from '../src/ai/comment'
 import { CATEGORY_NAME, inferTraits } from '../src/ai/taxonomy'
 import type { Category, Thing } from '../src/ai/taxonomy'
@@ -231,5 +236,167 @@ describe('inferThingFromCustomName & zh-dict & library memory', () => {
       { thing: { name: '拉面', category: 'food' }, prob: 0.04 },
     ])
     expect(noise.thing).toBeNull()
+  })
+})
+
+function createMemoryStorage(): Storage {
+  const store = new Map<string, string>()
+  return {
+    get length() {
+      return store.size
+    },
+    clear() {
+      store.clear()
+    },
+    getItem(key: string) {
+      return store.has(key) ? store.get(key)! : null
+    },
+    key(index: number) {
+      return Array.from(store.keys())[index] ?? null
+    },
+    removeItem(key: string) {
+      store.delete(key)
+    },
+    setItem(key: string, value: string) {
+      store.set(key, String(value))
+    },
+  }
+}
+
+describe('comment personas & persistence & cross-persona slot safety', () => {
+  const originalLocalStorageDesc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  const personas: CommentPersona[] = ['warm', 'witty', 'poetic', 'foodie']
+
+  beforeEach(() => {
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: createMemoryStorage(),
+      configurable: true,
+      writable: true,
+    })
+  })
+
+  afterEach(() => {
+    if (originalLocalStorageDesc) {
+      Object.defineProperty(globalThis, 'localStorage', originalLocalStorageDesc)
+    } else {
+      delete (globalThis as Record<string, unknown>).localStorage
+    }
+  })
+
+  it('persists persona selection safely and falls back to warm for invalid values', () => {
+    expect(COMMENT_PERSONAS.map((p) => p.key)).toEqual(personas)
+    expect(getCommentPersona()).toBe('warm')
+
+    for (const p of personas) {
+      setCommentPersona(p)
+      expect(getCommentPersona()).toBe(p)
+    }
+
+    globalThis.localStorage.setItem('pickday:comment-persona', 'nonexistent')
+    expect(getCommentPersona()).toBe('warm')
+  })
+
+  it('generates distinct clean Chinese comments across all 4 personas without unresolved {n}', () => {
+    const categories = Object.keys(CATEGORY_NAME) as Category[]
+    const foodSampleByPersona = new Map<CommentPersona, string[]>()
+
+    for (const persona of personas) {
+      for (const cat of categories) {
+        const thing: Thing = { name: CATEGORY_NAME[cat], category: cat, traits: inferTraits(CATEGORY_NAME[cat], cat) }
+        const line = generateComment({
+          thing,
+          now: new Date(2026, 4, 6, 12, 0, 0),
+          pageDate: '2026-05-06',
+          persona,
+        })
+        expect(line.length).toBeGreaterThan(4)
+        expect(line).not.toContain('{n}')
+      }
+
+      const latte = inferThingFromCustomName('生椰拿铁')!
+      foodSampleByPersona.set(persona, getEligibleBodyTemplates({ thing: latte, persona }))
+    }
+
+    // Each persona has its own distinct template pool
+    expect(foodSampleByPersona.get('witty')).not.toEqual(foodSampleByPersona.get('warm'))
+    expect(foodSampleByPersona.get('poetic')).not.toEqual(foodSampleByPersona.get('warm'))
+    expect(foodSampleByPersona.get('foodie')).not.toEqual(foodSampleByPersona.get('warm'))
+  })
+
+  it('enforces semantic slot safety across all 4 personas', () => {
+    const placeFood: Thing = { name: '餐厅', category: 'food', traits: inferTraits('餐厅', 'food') }
+    const coffeeMachine = inferThingFromCustomName('咖啡机')!
+    const cactus = inferThingFromCustomName('多肉')!
+    const toteBag = inferThingFromCustomName('帆布包')!
+    const carousel: Thing = { name: '旋转木马', category: 'toy', traits: inferTraits('旋转木马', 'toy') }
+    const bandaid = inferThingFromCustomName('创可贴')!
+
+    for (const persona of personas) {
+      for (const tpl of getEligibleBodyTemplates({ thing: placeFood, persona })) {
+        expect(tpl).not.toContain('{n}')
+      }
+      for (const tpl of getEligibleBodyTemplates({ thing: coffeeMachine, persona })) {
+        expect(tpl).not.toMatch(/一杯\{n\}|喝完这杯|喝口\{n\}|这杯\{n\}/)
+      }
+      for (const tpl of getEligibleBodyTemplates({ thing: cactus, persona })) {
+        expect(tpl).not.toMatch(/开得正好|花期/)
+      }
+      for (const tpl of getEligibleBodyTemplates({ thing: toteBag, persona })) {
+        expect(tpl).not.toMatch(/这件\{n\}|穿上/)
+      }
+      for (const tpl of getEligibleBodyTemplates({ thing: carousel, persona })) {
+        expect(tpl).not.toContain('带回家')
+      }
+      for (const tpl of getEligibleBodyTemplates({ thing: bandaid, persona })) {
+        expect(tpl).not.toContain('按时吃药')
+      }
+    }
+  })
+
+  it('synthesizes generatePageSummary across personas, ignoring decorative/builtin stickers and handling empty pages', () => {
+    const library = [
+      { imgId: 's1', label: '生椰拿铁', category: 'coffee', createdAt: 100 },
+      { imgId: 's2', label: '橘猫', category: 'cat', createdAt: 200 },
+      { imgId: 's3', label: '自制胶带', category: 'stationery', createdAt: 300 },
+    ]
+    const pageWithItems = {
+      date: '2026-05-06',
+      weather: 'sunny',
+      mood: 'happy',
+      items: [
+        { kind: 'sticker', imgId: 's1', comment: '好喝' },
+        { kind: 'sticker', imgId: 's2', comment: '黏人' },
+        { kind: 'sticker', imgId: 's3', decorative: true },
+        { kind: 'sticker', imgId: 'builtin:polka-tape', decorative: true },
+      ],
+    }
+
+    const outputs = new Set<string>()
+    for (const persona of personas) {
+      const summary = generatePageSummary(pageWithItems, library, persona)
+      expect(summary).toContain('5月6日')
+      expect(summary).toContain('生椰拿铁')
+      expect(summary).toContain('橘猫')
+      expect(summary).not.toContain('自制胶带')
+      expect(summary).not.toContain('{n}')
+      outputs.add(summary)
+    }
+    expect(outputs.size).toBe(4)
+
+    // Empty page & notes-only page
+    const emptyPage = { date: '2026-05-07', weather: 'rainy', mood: 'sleepy', items: [] }
+    const notesOnlyPage = {
+      date: '2026-05-07',
+      weather: 'rainy',
+      mood: 'sleepy',
+      items: [{ kind: 'tip', text: '今天听雨发呆' }],
+    }
+    for (const persona of personas) {
+      const emptySummary = generatePageSummary(emptyPage, library, persona)
+      const notesSummary = generatePageSummary(notesOnlyPage, library, persona)
+      expect(emptySummary).toContain('5月7日')
+      expect(notesSummary).toContain('5月7日')
+      expect(emptySummary).not.toBe(notesSummary)
+    }
   })
 })
