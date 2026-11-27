@@ -2,7 +2,6 @@ package app.pickday.journal
 
 import android.Manifest
 import android.content.Context
-import android.os.Build
 import com.getcapacitor.JSObject
 import com.getcapacitor.PermissionState
 import com.getcapacitor.Plugin
@@ -86,11 +85,8 @@ class ReminderPlugin : Plugin() {
             return
         }
 
-        // On Android 13+, defer enabling & scheduling until POST_NOTIFICATIONS is actually granted.
-        if (
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            getPermissionState("notifications") != PermissionState.GRANTED
-        ) {
+        // Defer enabling & scheduling until POST_NOTIFICATIONS is granted.
+        if (getPermissionState("notifications") != PermissionState.GRANTED) {
             prefs.edit()
                 .putBoolean(ReminderReceiver.KEY_ENABLED, false)
                 .putInt(ReminderReceiver.KEY_HOUR, hour)

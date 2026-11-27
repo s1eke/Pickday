@@ -9,7 +9,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -56,7 +55,6 @@ class ReminderReceiver : BroadcastReceiver() {
         ensureNotificationChannel(context)
 
         if (
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
         ) {
@@ -120,7 +118,7 @@ class ReminderReceiver : BroadcastReceiver() {
         fun clamp(value: Int, min: Int, max: Int): Int = value.coerceIn(min, max)
 
         fun ensureNotificationChannel(context: Context?) {
-            if (context == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            if (context == null) {
                 return
             }
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
