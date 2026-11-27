@@ -81,11 +81,6 @@ export async function pickPhotos(source: 'camera' | 'album'): Promise<Blob[]> {
   return isNative ? pickNative(source) : pickWithInput(source)
 }
 
-/** 必须在用户点击的同步回调里调用（浏览器要求文件选择由手势触发） */
-export async function pickPhoto(source: 'camera' | 'album'): Promise<Blob | null> {
-  return (await pickPhotos(source))[0] ?? null
-}
-
 // ---------- Android 系统分享导入（ACTION_SEND / ACTION_SEND_MULTIPLE） ----------
 
 interface SharedImagesWindow extends Window {

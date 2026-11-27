@@ -5,8 +5,6 @@ import {
   WEATHER_KEYS,
   WEATHER_LABELS,
   moodSvgDataUrl,
-  normalizeMood,
-  normalizeWeather,
   weatherSvgDataUrl,
 } from '../ui/icons'
 import type { MoodKey, WeatherKey } from '../ui/icons'
@@ -116,10 +114,10 @@ export function computeMonthlyStats(
   let commentCount = 0
 
   for (const page of monthPages) {
-    const mk = normalizeMood(page.mood)
+    const mk: MoodKey = MOOD_LABELS[page.mood] ? page.mood : 'happy'
     moodCounts.set(mk, (moodCounts.get(mk) ?? 0) + 1)
 
-    const wk = normalizeWeather(page.weather)
+    const wk: WeatherKey = WEATHER_LABELS[page.weather] ? page.weather : 'sunny'
     weatherCounts.set(wk, (weatherCounts.get(wk) ?? 0) + 1)
 
     for (const it of page.items) {

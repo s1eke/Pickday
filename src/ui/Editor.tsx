@@ -26,8 +26,6 @@ import {
   WEATHER_KEYS,
   WEATHER_LABELS,
   WeatherIcon,
-  normalizeMood,
-  normalizeWeather,
 } from './icons'
 import './stickers.css'
 import { isDecoMeta } from './Stickers'
@@ -130,8 +128,8 @@ function wrapPinComment(raw: string, maxUnits = 14): { text: string; maxLineUnit
 
 /** 本地降级今日小结文案（当未传入 onGenerateSummary 时使用） */
 function buildFallbackSummary(page: Page, lib: StickerMeta[]): string {
-  const weatherLabel = WEATHER_LABELS[normalizeWeather(page.weather)] ?? '好天气'
-  const moodLabel = MOOD_LABELS[normalizeMood(page.mood)] ?? '平静'
+  const weatherLabel = WEATHER_LABELS[page.weather] ?? '好天气'
+  const moodLabel = MOOD_LABELS[page.mood] ?? '平静'
   const mainStickers = page.items.filter((it): it is StickerItem => it.kind === 'sticker' && !isDecoItem(it))
   const labelMap = new Map(lib.map((s) => [s.imgId, s.label?.trim()]))
   const labels: string[] = []
@@ -156,8 +154,6 @@ interface Props {
   date: string
   /** 最近的手账页列表（用于跨页评语去重） */
   pages?: Page[]
-  /** 从首页带过来的、待处理的照片 */
-  initialPhoto?: Blob | null
   /** 批量导入的多张照片队列 */
   initialPhotos?: Blob[]
   /** 从贴纸库带过来的、要贴上的贴纸 */
@@ -174,7 +170,6 @@ interface Props {
 export function Editor({
   date,
   pages,
-  initialPhoto,
   initialPhotos,
   initialSticker,
   onSwitchDate,
@@ -191,7 +186,7 @@ export function Editor({
   const [lastLayoutPreset, setLastLayoutPreset] = useState<LayoutPreset | null>(null)
   /** 多图导入队列：依次送进 CaptureSheet 处理，同时保留本批总张数用于显示 第 X / Y 张 */
   const [photoBatch, setPhotoBatch] = useState<{ items: Blob[]; total: number; index: number }>(() => {
-    const seed = initialPhotos && initialPhotos.length > 0 ? [...initialPhotos] : initialPhoto ? [initialPhoto] : []
+    const seed = initialPhotos && initialPhotos.length > 0 ? [...initialPhotos] : []
     return { items: seed, total: seed.length, index: 0 }
   })
   const [captureSeq, setCaptureSeq] = useState(0)
@@ -1110,7 +1105,7 @@ export function Editor({
             {WEATHER_KEYS.map((w) => (
               <button
                 key={w}
-                className={normalizeWeather(page.weather) === w ? 'on' : ''}
+                className={page.weather === w ? 'on' : ''}
                 aria-label={WEATHER_LABELS[w]}
                 title={WEATHER_LABELS[w]}
                 onClick={() => commit((p) => ({ ...p, weather: w }))}
@@ -1123,7 +1118,7 @@ export function Editor({
             {MOOD_KEYS.map((m) => (
               <button
                 key={m}
-                className={normalizeMood(page.mood) === m ? 'on' : ''}
+                className={page.mood === m ? 'on' : ''}
                 aria-label={MOOD_LABELS[m]}
                 title={MOOD_LABELS[m]}
                 onClick={() => commit((p) => ({ ...p, mood: m }))}

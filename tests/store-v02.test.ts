@@ -57,6 +57,7 @@ import {
   updateStickerMeta,
 } from '../src/lib/store'
 import type { Page, StickerMeta } from '../src/lib/types'
+import { buildZipBlob } from '../src/lib/zip'
 
 function createMemoryStorage(): Storage {
   const store = new Map<string, string>()
@@ -167,8 +168,20 @@ describe('store v0.2: backup conflict strategies, orphan GC, and decorative stic
 
     const backupZip = await exportBackup()
 
-    // Reject garbage files
+    // Reject garbage files, legacy JSON v1, and legacy xiaorizi-journal ZIPs
     await expect(inspectBackup(new Blob(['not a backup'], { type: 'application/json' }))).rejects.toThrow(/不是拾光/)
+    const legacyV1Json = new Blob(
+      [JSON.stringify({ app: 'pickday-journal', version: 1, exportedAt: 1, pages: [], library: [], images: {} })],
+      { type: 'application/json' },
+    )
+    await expect(inspectBackup(legacyV1Json)).rejects.toThrow(/不是拾光/)
+    const legacyAppZip = buildZipBlob([
+      {
+        name: 'manifest.json',
+        data: JSON.stringify({ app: 'xiaorizi-journal', version: 2, exportedAt: 1, pages: [], library: [], imageFiles: {} }),
+      },
+    ])
+    await expect(inspectBackup(legacyAppZip)).rejects.toThrow(/不是拾光/)
 
     // 2. Reset local DB to a different state with 2 conflicting dates (05-01 older locally, 05-02 newer locally)
     const setupLocalState = async () => {
@@ -225,8 +238,9 @@ describe('store v0.2: backup conflict strategies, orphan GC, and decorative stic
     expect(await getImage('img-only-old')).not.toBeNull()
   })
 
-  it('scans and cleans orphan images and stale thumbnails while preserving referenced assets', async () => {
+  it('stores native Blob directly in IndexedDB and scans/cleans orphan images and stale thumbnails while preserving referenced assets', async () => {
     await saveImage(new Blob([new Uint8Array(100)], { type: 'image/png' }), 'img-page-used')
+    expect(memDb.get('img:img-page-used')).toBeInstanceOf(Blob)
     await saveImage(new Blob([new Uint8Array(200)], { type: 'image/png' }), 'img-lib-used')
     await saveImage(new Blob([new Uint8Array(350)], { type: 'image/png' }), 'img-orphan-1')
     await saveImage(new Blob([new Uint8Array(150)], { type: 'image/webp' }), 'img-orphan-2')

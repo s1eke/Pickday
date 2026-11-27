@@ -590,7 +590,7 @@ export function Me({
           </h3>
           {needsBackupReminder && <span className="me-remind-pill">{backupReminderText}</span>}
         </div>
-        <p className="p">手账只保存在这台设备上。换手机或清理浏览器数据前，记得导出一份 ZIP 备份（兼容旧版 JSON）。</p>
+        <p className="p">手账只保存在这台设备上。换手机或清理浏览器数据前，记得导出一份 ZIP 备份。</p>
 
         {storageInfo && (
           <div className="me-storage-box">
@@ -634,7 +634,7 @@ export function Me({
           <input
             ref={fileRef}
             type="file"
-            accept=".zip,.json,application/zip,application/json"
+            accept=".zip,application/zip"
             hidden
             onChange={(e) => doSelectImportFile(e.target.files?.[0])}
           />

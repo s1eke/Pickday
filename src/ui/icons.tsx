@@ -1,6 +1,11 @@
 // 手账暖色双色调矢量图标系统：界面图标、天气印章、心情贴纸、物品分类图标、扫描取景框
 import type { JSX } from 'react'
 import type { Category, Thing } from '../ai/taxonomy'
+import { MOOD_KEYS, WEATHER_KEYS } from '../lib/types'
+import type { MoodKey, WeatherKey } from '../lib/types'
+
+export { MOOD_KEYS, WEATHER_KEYS }
+export type { MoodKey, WeatherKey }
 
 export type IconName =
   | 'journal'
@@ -930,18 +935,6 @@ export function Icon({ name, size = 20, active = false, className }: IconProps):
 
 // ---------- 天气与心情贴纸印章（DOM 与 Canvas 2D 导出同源渲染） ----------
 
-export const WEATHER_KEYS = [
-  'sunny',
-  'partly-cloudy',
-  'cloudy',
-  'rainy',
-  'stormy',
-  'snowy',
-  'foggy',
-  'rainbow',
-] as const
-export type WeatherKey = (typeof WEATHER_KEYS)[number]
-
 export const WEATHER_LABELS: Record<WeatherKey, string> = {
   sunny: '晴天',
   'partly-cloudy': '多云',
@@ -952,20 +945,6 @@ export const WEATHER_LABELS: Record<WeatherKey, string> = {
   foggy: '起雾',
   rainbow: '彩虹',
 }
-
-export const MOOD_KEYS = [
-  'happy',
-  'loved',
-  'cool',
-  'yummy',
-  'sleepy',
-  'yawn',
-  'sad',
-  'angry',
-  'sick',
-  'mindblown',
-] as const
-export type MoodKey = (typeof MOOD_KEYS)[number]
 
 export const MOOD_LABELS: Record<MoodKey, string> = {
   happy: '开心',
@@ -978,103 +957,6 @@ export const MOOD_LABELS: Record<MoodKey, string> = {
   angry: '生气',
   sick: '生病',
   mindblown: '震撼',
-}
-
-const WEATHER_SET = new Set<string>(WEATHER_KEYS)
-const MOOD_SET = new Set<string>(MOOD_KEYS)
-
-// 旧版存档及备份里的字符编码映射（纯转义序列，保证源码不含任何绘文字字面量）
-const LEGACY_WEATHER: Record<string, WeatherKey> = {
-  '\u2600\uFE0F': 'sunny',
-  '\u2600': 'sunny',
-  '\u{1F31E}': 'sunny',
-  '\u26C5': 'partly-cloudy',
-  '\u26C5\uFE0F': 'partly-cloudy',
-  '\u{1F324}\uFE0F': 'partly-cloudy',
-  '\u{1F324}': 'partly-cloudy',
-  '\u{1F325}\uFE0F': 'partly-cloudy',
-  '\u{1F325}': 'partly-cloudy',
-  '\u2601\uFE0F': 'cloudy',
-  '\u2601': 'cloudy',
-  '\u{1F327}\uFE0F': 'rainy',
-  '\u{1F327}': 'rainy',
-  '\u{1F326}\uFE0F': 'rainy',
-  '\u{1F326}': 'rainy',
-  '\u2614\uFE0F': 'rainy',
-  '\u2614': 'rainy',
-  '\u26C8\uFE0F': 'stormy',
-  '\u26C8': 'stormy',
-  '\u{1F329}\uFE0F': 'stormy',
-  '\u{1F329}': 'stormy',
-  '\u26A1': 'stormy',
-  '\u2744\uFE0F': 'snowy',
-  '\u2744': 'snowy',
-  '\u{1F328}\uFE0F': 'snowy',
-  '\u{1F328}': 'snowy',
-  '\u2603\uFE0F': 'snowy',
-  '\u2603': 'snowy',
-  '\u{1F32B}\uFE0F': 'foggy',
-  '\u{1F32B}': 'foggy',
-  '\u{1F301}': 'foggy',
-  '\u{1F308}': 'rainbow',
-}
-
-const LEGACY_MOOD: Record<string, MoodKey> = {
-  '\u{1F60A}': 'happy',
-  '\u{1F642}': 'happy',
-  '\u{1F604}': 'happy',
-  '\u{1F600}': 'happy',
-  '\u{1F603}': 'happy',
-  '\u263A\uFE0F': 'happy',
-  '\u263A': 'happy',
-  '\u{1F970}': 'loved',
-  '\u{1F60D}': 'loved',
-  '\u{1F618}': 'loved',
-  '\u2764\uFE0F': 'loved',
-  '\u2764': 'loved',
-  '\u{1F60E}': 'cool',
-  '\u{1F913}': 'cool',
-  '\u{1F60F}': 'cool',
-  '\u{1F924}': 'yummy',
-  '\u{1F60B}': 'yummy',
-  '\u{1F61B}': 'yummy',
-  '\u{1F634}': 'sleepy',
-  '\u{1F62A}': 'sleepy',
-  '\u{1F971}': 'yawn',
-  '\u{1F62B}': 'yawn',
-  '\u{1F622}': 'sad',
-  '\u{1F62D}': 'sad',
-  '\u{1F61E}': 'sad',
-  '\u{1F641}': 'sad',
-  '\u{1F97A}': 'sad',
-  '\u{1F621}': 'angry',
-  '\u{1F620}': 'angry',
-  '\u{1F624}': 'angry',
-  '\u{1F92C}': 'angry',
-  '\u{1F912}': 'sick',
-  '\u{1F637}': 'sick',
-  '\u{1F922}': 'sick',
-  '\u{1F915}': 'sick',
-  '\u{1F92F}': 'mindblown',
-  '\u{1F632}': 'mindblown',
-  '\u{1F62E}': 'mindblown',
-  '\u{1F631}': 'mindblown',
-}
-
-/** 兼容新键名与旧版存档字符，统一归一化为 WeatherKey */
-export function normalizeWeather(value: string | undefined): WeatherKey {
-  if (!value) return 'sunny'
-  const trimmed = value.trim()
-  if (WEATHER_SET.has(trimmed)) return trimmed as WeatherKey
-  return LEGACY_WEATHER[trimmed] ?? 'sunny'
-}
-
-/** 兼容新键名与旧版存档字符，统一归一化为 MoodKey */
-export function normalizeMood(value: string | undefined): MoodKey {
-  if (!value) return 'happy'
-  const trimmed = value.trim()
-  if (MOOD_SET.has(trimmed)) return trimmed as MoodKey
-  return LEGACY_MOOD[trimmed] ?? 'happy'
 }
 
 type SvgShape =
@@ -1490,11 +1372,11 @@ export function WeatherIcon({
   size = 20,
   className,
 }: {
-  value: string
+  value: WeatherKey
   size?: number
   className?: string
 }): JSX.Element {
-  const key = normalizeWeather(value)
+  const key: WeatherKey = WEATHER_SHAPES[value] ? value : 'sunny'
   return (
     <svg
       width={size}
@@ -1515,11 +1397,11 @@ export function MoodIcon({
   size = 20,
   className,
 }: {
-  value: string
+  value: MoodKey
   size?: number
   className?: string
 }): JSX.Element {
-  const key = normalizeMood(value)
+  const key: MoodKey = MOOD_SHAPES[value] ? value : 'happy'
   return (
     <svg
       width={size}
@@ -1539,8 +1421,8 @@ const WEATHER_URL_CACHE = new Map<WeatherKey, string>()
 const MOOD_URL_CACHE = new Map<MoodKey, string>()
 
 /** 供 Canvas 2D 导出使用的独立 data:image/svg+xml;utf8,... 地址 */
-export function weatherSvgDataUrl(value: string): string {
-  const key = normalizeWeather(value)
+export function weatherSvgDataUrl(value: WeatherKey): string {
+  const key: WeatherKey = WEATHER_SHAPES[value] ? value : 'sunny'
   let url = WEATHER_URL_CACHE.get(key)
   if (!url) {
     url = shapesToDataUrl(WEATHER_SHAPES[key])
@@ -1550,8 +1432,8 @@ export function weatherSvgDataUrl(value: string): string {
 }
 
 /** 供 Canvas 2D 导出使用的独立 data:image/svg+xml;utf8,... 地址 */
-export function moodSvgDataUrl(value: string): string {
-  const key = normalizeMood(value)
+export function moodSvgDataUrl(value: MoodKey): string {
+  const key: MoodKey = MOOD_SHAPES[value] ? value : 'happy'
   let url = MOOD_URL_CACHE.get(key)
   if (!url) {
     url = shapesToDataUrl(MOOD_SHAPES[key])

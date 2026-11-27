@@ -29,7 +29,6 @@ type Tab = 'journal' | 'stickers' | 'me'
 
 interface EditorRoute {
   date: string
-  photo?: Blob | null
   photos?: Blob[]
   sticker?: StickerMeta | null
 }
@@ -458,7 +457,6 @@ export function App() {
             key={`${editor.date}:${editorRev}`}
             date={editor.date}
             pages={pages}
-            initialPhoto={editor.photo}
             initialPhotos={editor.photos}
             initialSticker={editor.sticker}
             onSwitchDate={(date) => setEditor({ date })}

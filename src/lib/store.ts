@@ -36,20 +36,12 @@ export async function listPages(): Promise<Page[]> {
   return pages.sort((a, b) => (a.date < b.date ? 1 : -1))
 }
 
-// iOS 较老版本的 IndexedDB 存 Blob 不稳定，统一存 ArrayBuffer + type
-interface StoredBlob {
-  type: string
-  buf: ArrayBuffer
-}
-
 async function putBlob(key: string, blob: Blob) {
-  const rec: StoredBlob = { type: blob.type, buf: await blob.arrayBuffer() }
-  await set(key, rec, db)
+  await set(key, blob, db)
 }
 
 async function getBlob(key: string): Promise<Blob | null> {
-  const rec = await get<StoredBlob>(key, db)
-  return rec ? new Blob([rec.buf], { type: rec.type }) : null
+  return (await get<Blob>(key, db)) ?? null
 }
 
 export async function saveImage(blob: Blob, id = uid()): Promise<string> {
@@ -118,11 +110,10 @@ export async function updateStickerMeta(
   return updated
 }
 
-/** 从贴纸库删除；如果没有任何手账页在用这张图，就把图片（和它的原图）也删掉 */
+/** 从贴纸库删除；如果没有任何手账页在用这张图，就把图片也删掉 */
 export async function removeFromLibrary(imgId: string): Promise<void> {
   if (isBuiltinId(imgId)) return
   const lib = await loadUserLibrary()
-  const meta = lib.find((s) => s.imgId === imgId)
   await set(
     LIB,
     lib.filter((s) => s.imgId !== imgId),
@@ -132,7 +123,6 @@ export async function removeFromLibrary(imgId: string): Promise<void> {
   const used = pages.some((p) => p.items.some((it) => it.kind === 'sticker' && it.imgId === imgId))
   if (used) return
   await deleteImage(imgId)
-  if (meta?.photoId && !isBuiltinId(meta.photoId)) await deleteImage(meta.photoId)
 }
 
 // ---------- 孤儿图片与冗余缩略图清理 ----------
@@ -150,16 +140,14 @@ export async function scanOrphanStorage(): Promise<OrphanScanResult> {
   const referencedIds = new Set<string>()
   for (const s of library) {
     if (s.imgId && !isBuiltinId(s.imgId)) referencedIds.add(s.imgId)
-    if (s.photoId && !isBuiltinId(s.photoId)) referencedIds.add(s.photoId)
   }
 
   const pageDates = new Set<string>()
   for (const p of pages) {
     if (p.date) pageDates.add(p.date)
     for (const it of p.items) {
-      if (it.kind === 'sticker') {
-        if (it.imgId && !isBuiltinId(it.imgId)) referencedIds.add(it.imgId)
-        if (it.photoId && !isBuiltinId(it.photoId)) referencedIds.add(it.photoId)
+      if (it.kind === 'sticker' && it.imgId && !isBuiltinId(it.imgId)) {
+        referencedIds.add(it.imgId)
       }
     }
   }
@@ -187,10 +175,10 @@ export async function scanOrphanStorage(): Promise<OrphanScanResult> {
 
   let totalBytes = 0
   if (orphanKeys.length > 0) {
-    const records = await getMany<StoredBlob | undefined>(orphanKeys, db)
-    for (const rec of records) {
-      if (rec?.buf && typeof rec.buf.byteLength === 'number') {
-        totalBytes += rec.buf.byteLength
+    const records = await getMany<Blob | undefined>(orphanKeys, db)
+    for (const blob of records) {
+      if (blob && typeof blob.size === 'number') {
+        totalBytes += blob.size
       }
     }
   }
@@ -257,17 +245,8 @@ export interface BackupInspection {
   stickerCount: number
 }
 
-interface BackupV1 {
-  app: 'pickday-journal' | 'xiaorizi-journal'
-  version: 1
-  exportedAt: number
-  pages: Page[]
-  library: StickerMeta[]
-  images: Record<string, string> // imgId -> dataURL
-}
-
 interface BackupV2Manifest {
-  app: 'pickday-journal' | 'xiaorizi-journal'
+  app: 'pickday-journal'
   version: 2
   exportedAt: number
   pages: Page[]
@@ -307,23 +286,17 @@ function safeImageBaseName(id: string, usedPaths: Set<string>, ext: string): str
   return candidate
 }
 
-function isSupportedBackupApp(app: unknown): boolean {
-  return app === 'pickday-journal' || app === 'xiaorizi-journal'
-}
-
 export async function exportBackup(): Promise<Blob> {
   const pages = await listPages()
   const library = await loadUserLibrary()
   const ids = new Set<string>()
   for (const s of library) {
     if (!isBuiltinId(s.imgId)) ids.add(s.imgId)
-    if (s.photoId && !isBuiltinId(s.photoId)) ids.add(s.photoId)
   }
   for (const p of pages) {
     for (const it of p.items) {
-      if (it.kind === 'sticker') {
-        if (!isBuiltinId(it.imgId)) ids.add(it.imgId)
-        if (it.photoId && !isBuiltinId(it.photoId)) ids.add(it.photoId)
+      if (it.kind === 'sticker' && !isBuiltinId(it.imgId)) {
+        ids.add(it.imgId)
       }
     }
   }
@@ -381,7 +354,6 @@ interface ParsedBackupManifest {
   pages?: Page[]
   library?: StickerMeta[]
   imageFiles?: Record<string, { path: string; type: string }>
-  images?: Record<string, string>
 }
 
 interface ParsedBackup {
@@ -406,89 +378,48 @@ function dedupePagesByDate(rawPages: Page[]): Page[] {
 }
 
 async function parseBackupFile(file: Blob): Promise<ParsedBackup> {
-  if (await isZipBlob(file)) {
-    const files = await readZip(file)
-    const found = findManifestInZip(files)
-    if (!found) throw new Error('不是拾光的备份文件')
-
-    let data: ParsedBackupManifest
-    try {
-      data = JSON.parse(new TextDecoder('utf-8').decode(found.bytes)) as ParsedBackupManifest
-    } catch {
-      throw new Error('不是拾光的备份文件')
-    }
-
-    if (!isSupportedBackupApp(data.app) || !Array.isArray(data.pages)) {
-      throw new Error('不是拾光的备份文件')
-    }
-
-    const pages = dedupePagesByDate(data.pages)
-    const library = (data.library ?? []).filter((s) => s && !isBuiltinId(s.imgId) && !s.builtin)
-
-    if (data.imageFiles && typeof data.imageFiles === 'object') {
-      const resolvedEntries = new Map<string, { bytes: Uint8Array; type: string }>()
-      for (const [id, meta] of Object.entries(data.imageFiles)) {
-        if (isBuiltinId(id) || !meta?.path) continue
-        const cleanPath = meta.path.replace(/^\/+/, '')
-        const bytes = files.get(found.prefix + cleanPath) ?? files.get(cleanPath)
-        if (!bytes) continue
-        resolvedEntries.set(id, { bytes, type: meta.type || 'application/octet-stream' })
-      }
-      return {
-        version: typeof data.version === 'number' ? data.version : 2,
-        exportedAt: typeof data.exportedAt === 'number' ? data.exportedAt : 0,
-        pages,
-        library,
-        imageIds: Array.from(resolvedEntries.keys()),
-        readImageBlob: async (id) => {
-          const entry = resolvedEntries.get(id)
-          if (!entry) return null
-          return new Blob([entry.bytes.slice().buffer], { type: entry.type })
-        },
-      }
-    }
-
-    const inlineImages = data.images && typeof data.images === 'object' ? data.images : {}
-    const imageIds = Object.keys(inlineImages).filter((id) => !isBuiltinId(id))
-    return {
-      version: typeof data.version === 'number' ? data.version : 2,
-      exportedAt: typeof data.exportedAt === 'number' ? data.exportedAt : 0,
-      pages,
-      library,
-      imageIds,
-      readImageBlob: async (id) => {
-        const url = inlineImages[id]
-        if (!url) return null
-        return (await fetch(url)).blob()
-      },
-    }
+  if (!(await isZipBlob(file))) {
+    throw new Error('不是拾光的备份文件')
   }
 
-  let data: BackupV1
+  const files = await readZip(file)
+  const found = findManifestInZip(files)
+  if (!found) throw new Error('不是拾光的备份文件')
+
+  let data: ParsedBackupManifest
   try {
-    data = JSON.parse(await file.text()) as BackupV1
+    data = JSON.parse(new TextDecoder('utf-8').decode(found.bytes)) as ParsedBackupManifest
   } catch {
     throw new Error('不是拾光的备份文件')
   }
-  if (!isSupportedBackupApp(data.app) || !Array.isArray(data.pages)) {
+
+  if (data.app !== 'pickday-journal' || !Array.isArray(data.pages)) {
     throw new Error('不是拾光的备份文件')
   }
 
   const pages = dedupePagesByDate(data.pages)
   const library = (data.library ?? []).filter((s) => s && !isBuiltinId(s.imgId) && !s.builtin)
-  const inlineImages = data.images && typeof data.images === 'object' ? data.images : {}
-  const imageIds = Object.keys(inlineImages).filter((id) => !isBuiltinId(id))
+  const imageFiles = data.imageFiles && typeof data.imageFiles === 'object' ? data.imageFiles : {}
+
+  const resolvedEntries = new Map<string, { bytes: Uint8Array; type: string }>()
+  for (const [id, meta] of Object.entries(imageFiles)) {
+    if (isBuiltinId(id) || !meta?.path) continue
+    const cleanPath = meta.path.replace(/^\/+/, '')
+    const bytes = files.get(found.prefix + cleanPath) ?? files.get(cleanPath)
+    if (!bytes) continue
+    resolvedEntries.set(id, { bytes, type: meta.type || 'application/octet-stream' })
+  }
 
   return {
-    version: typeof data.version === 'number' ? data.version : 1,
+    version: typeof data.version === 'number' ? data.version : 2,
     exportedAt: typeof data.exportedAt === 'number' ? data.exportedAt : 0,
     pages,
     library,
-    imageIds,
+    imageIds: Array.from(resolvedEntries.keys()),
     readImageBlob: async (id) => {
-      const url = inlineImages[id]
-      if (!url) return null
-      return (await fetch(url)).blob()
+      const entry = resolvedEntries.get(id)
+      if (!entry) return null
+      return new Blob([entry.bytes.slice().buffer], { type: entry.type })
     },
   }
 }
@@ -497,16 +428,15 @@ function collectPageImageIds(pages: Page[]): Set<string> {
   const ids = new Set<string>()
   for (const p of pages) {
     for (const it of p.items) {
-      if (it.kind === 'sticker') {
-        if (it.imgId && !isBuiltinId(it.imgId)) ids.add(it.imgId)
-        if (it.photoId && !isBuiltinId(it.photoId)) ids.add(it.photoId)
+      if (it.kind === 'sticker' && it.imgId && !isBuiltinId(it.imgId)) {
+        ids.add(it.imgId)
       }
     }
   }
   return ids
 }
 
-/** 预检备份文件（支持 ZIP v2 与旧版 JSON v1），不写入数据库，返回新增与冲突摘要 */
+/** 预检 ZIP v2 备份文件，不写入数据库，返回新增与冲突摘要 */
 export async function inspectBackup(file: Blob): Promise<BackupInspection> {
   const [parsed, localPages] = await Promise.all([parseBackupFile(file), listPages()])
   const localDates = new Set(localPages.map((p) => p.date))
@@ -535,7 +465,7 @@ export async function inspectBackup(file: Blob): Promise<BackupInspection> {
   }
 }
 
-/** 合并导入：自动识别 v2 .zip 与旧版 v1 .json 备份；支持冲突策略并自动失效过期缩略图 */
+/** 合并导入 ZIP v2 备份；支持冲突策略并自动失效过期缩略图 */
 export async function importBackup(
   file: Blob,
   opts?: { strategy?: ImportConflictStrategy },
@@ -584,7 +514,6 @@ export async function importBackup(
     const keptIds = collectPageImageIds(pagesToWrite)
     for (const s of parsed.library) {
       if (s.imgId && !isBuiltinId(s.imgId)) keptIds.add(s.imgId)
-      if (s.photoId && !isBuiltinId(s.photoId)) keptIds.add(s.photoId)
     }
     for (const id of collectPageImageIds(skippedPages)) {
       if (!keptIds.has(id)) skippedOnlyImageIds.add(id)
