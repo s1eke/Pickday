@@ -350,18 +350,18 @@
   white-space: nowrap;
 }
 
-.sview-pill.name {
+.sview-pill-name {
   font-weight: 700;
   padding-left: 9px;
 }
 
-.sview-pill.sub {
+.sview-pill-sub {
   color: #7d6756;
   font-weight: 500;
   background: rgba(255, 249, 240, 0.72);
 }
 
-.sview-pill.builtin {
+.sview-pill-builtin {
   color: #b5613e;
   background: rgba(255, 237, 214, 0.86);
   border-color: rgba(229, 143, 107, 0.38);
@@ -449,7 +449,7 @@
 }
 
 /* 五款信笺主题变量 */
-.sview-stack.paper-grid {
+.sview-stack.sview-paper-grid {
   --p-bg: #fffaf2;
   --p-back: #f5e9d7;
   --p-border: #e5d5be;
@@ -461,7 +461,7 @@
   --p-rule: rgba(214, 194, 168, 0.46);
 }
 
-.sview-stack.paper-line {
+.sview-stack.sview-paper-line {
   --p-bg: #fffdf8;
   --p-back: #f6ede0;
   --p-border: #e4d6c0;
@@ -473,7 +473,7 @@
   --p-rule: rgba(212, 193, 166, 0.56);
 }
 
-.sview-stack.paper-pink {
+.sview-stack.sview-paper-pink {
   --p-bg: #fef4f5;
   --p-back: #f7e3e6;
   --p-border: #edd0d5;
@@ -485,7 +485,7 @@
   --p-rule: rgba(233, 190, 198, 0.5);
 }
 
-.sview-stack.paper-kraft {
+.sview-stack.sview-paper-kraft {
   --p-bg: #f0dfc6;
   --p-back: #e2cba8;
   --p-border: #d4ba93;
@@ -497,7 +497,7 @@
   --p-rule: rgba(175, 143, 104, 0.42);
 }
 
-.sview-stack.paper-mint {
+.sview-stack.sview-paper-mint {
   --p-bg: #f3faf7;
   --p-back: #dfefe9;
   --p-border: #cae2da;
@@ -567,7 +567,7 @@
   transition: background 0.3s;
 }
 
-.paper-line .sview-washi {
+.sview-paper-line .sview-washi {
   background-color: rgba(242, 193, 108, 0.78);
   background-image:
     radial-gradient(circle at 5px 5px, rgba(255, 253, 246, 0.65) 1.6px, transparent 2px),
@@ -575,7 +575,7 @@
   background-size: 16px 16px;
 }
 
-.paper-pink .sview-washi {
+.sview-paper-pink .sview-washi {
   background-color: rgba(241, 165, 178, 0.78);
   background-image:
     linear-gradient(90deg, rgba(255, 250, 251, 0.42) 50%, transparent 50%),
@@ -583,7 +583,7 @@
   background-size: 12px 12px;
 }
 
-.paper-kraft .sview-washi {
+.sview-paper-kraft .sview-washi {
   background-color: rgba(139, 178, 154, 0.82);
   background-image: repeating-linear-gradient(
     -45deg,
@@ -592,7 +592,7 @@
   );
 }
 
-.paper-mint .sview-washi {
+.sview-paper-mint .sview-washi {
   background-color: rgba(128, 198, 182, 0.78);
   background-image: repeating-linear-gradient(
     45deg,
@@ -785,14 +785,14 @@
 }
 
 /* 五款信笺底纹 */
-.paper-grid .sview-body {
+.sview-paper-grid .sview-body {
   background-image:
     linear-gradient(var(--p-rule) 1px, transparent 1px),
     linear-gradient(90deg, var(--p-rule) 1px, transparent 1px);
   background-size: 22px 22px;
 }
 
-.paper-line .sview-body {
+.sview-paper-line .sview-body {
   background-image:
     linear-gradient(90deg, transparent 16px, rgba(224, 148, 128, 0.28) 16px, rgba(224, 148, 128, 0.28) 17px, transparent 17px),
     linear-gradient(transparent 35px, var(--p-rule) 35px);
@@ -801,19 +801,19 @@
     100% 36px;
 }
 
-.paper-pink .sview-body {
+.sview-paper-pink .sview-body {
   background-image:
     linear-gradient(var(--p-rule) 1px, transparent 1px),
     linear-gradient(90deg, var(--p-rule) 1px, transparent 1px);
   background-size: 20px 20px;
 }
 
-.paper-kraft .sview-body {
+.sview-paper-kraft .sview-body {
   background-image: radial-gradient(circle at 9px 9px, var(--p-rule) 1.25px, transparent 1.65px);
   background-size: 18px 18px;
 }
 
-.paper-mint .sview-body {
+.sview-paper-mint .sview-body {
   background-image:
     radial-gradient(circle at 10px 10px, var(--p-rule) 1.2px, transparent 1.6px),
     linear-gradient(var(--p-rule) 0.6px, transparent 0.6px);
@@ -843,12 +843,12 @@
   pointer-events: none;
 }
 
-.sview-qmark.open {
+.sview-qmark-open {
   align-self: flex-start;
   margin: 0 0 4px -2px;
 }
 
-.sview-qmark.close {
+.sview-qmark-close {
   align-self: flex-end;
   margin: 6px -2px 0 0;
 }
@@ -987,7 +987,7 @@
   font-weight: 600;
 }
 
-.sview-counter.near {
+.sview-counter-near {
   color: var(--p-accent);
 }
 
@@ -1021,7 +1021,7 @@
   transform: scale(0.92);
 }
 
-.sview-pill-btn.primary {
+.sview-pill-btn-primary {
   background: var(--p-accent);
   border-color: var(--p-accent);
   color: #fffdf9;
@@ -1067,7 +1067,7 @@
   transform: scale(0.92);
 }
 
-.sview-action.accent {
+.sview-action-accent {
   background: var(--p-accent-soft);
   border-color: rgba(217, 123, 84, 0.36);
   color: var(--p-stamp);

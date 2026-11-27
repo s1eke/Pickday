@@ -260,18 +260,18 @@ export function Viewer({
         </div>
 
         <div className="sview-pills" onClick={(e) => e.stopPropagation()}>
-          <span className="sview-pill name">
+          <span className="sview-pill sview-pill-name">
             <ThingIcon thing={thing} size={15} />
             {itemName}
           </span>
           {isBuiltin && (
-            <span className="sview-pill builtin">
+            <span className="sview-pill sview-pill-builtin">
               <i className="sview-pill-dot" />
               内置贴纸
             </span>
           )}
           {at && (
-            <span className="sview-pill sub">
+            <span className="sview-pill sview-pill-sub">
               {at.getMonth() + 1}月{at.getDate()}日 {pad2(at.getHours())}:{pad2(at.getMinutes())}
             </span>
           )}
@@ -279,7 +279,7 @@ export function Viewer({
       </div>
 
       {/* 下方大幅手账便签纸卡主角（占屏 60%+） */}
-      <div className={'sview-stack paper-' + paper} onClick={(e) => e.stopPropagation()}>
+      <div className={'sview-stack sview-paper-' + paper} onClick={(e) => e.stopPropagation()}>
         <i className="sview-card-back" aria-hidden="true" />
         <span className="sview-washi-wrap" aria-hidden="true">
           <i className="sview-washi" />
@@ -354,7 +354,7 @@ export function Viewer({
                   }}
                 />
                 <div className="sview-edit-bar">
-                  <span className={'sview-counter' + (draft.length >= 90 ? ' near' : '')}>
+                  <span className={'sview-counter' + (draft.length >= 90 ? ' sview-counter-near' : '')}>
                     {draft.length}/100
                   </span>
                   <div className="sview-edit-btns">
@@ -373,7 +373,7 @@ export function Viewer({
                     <button type="button" className="sview-pill-btn" onClick={cancelEdit}>
                       取消
                     </button>
-                    <button type="button" className="sview-pill-btn primary" onClick={saveEdit}>
+                    <button type="button" className="sview-pill-btn sview-pill-btn-primary" onClick={saveEdit}>
                       <Icon name="check" size={15} />
                       保存
                     </button>
@@ -386,13 +386,13 @@ export function Viewer({
                 style={{ fontFamily: TIP_FONT, ...cssVars({ '--quote-size': quoteFontSize(comment) }) }}
                 onClick={startEdit}
               >
-                <span className="sview-qmark open" aria-hidden="true">
+                <span className="sview-qmark sview-qmark-open" aria-hidden="true">
                   “
                 </span>
                 <p className="sview-quote">
                   <TypeText text={comment} />
                 </p>
-                <span className="sview-qmark close" aria-hidden="true">
+                <span className="sview-qmark sview-qmark-close" aria-hidden="true">
                   ”
                 </span>
                 <div className="sview-ornament" aria-hidden="true">
@@ -428,7 +428,7 @@ export function Viewer({
             <div className="sview-toolbar">
               <button
                 type="button"
-                className="sview-action accent"
+                className="sview-action sview-action-accent"
                 onPointerDown={(e) => e.preventDefault()}
                 onClick={reroll}
               >
