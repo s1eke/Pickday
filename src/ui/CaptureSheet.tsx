@@ -16,10 +16,12 @@ import { recognizeSubject } from '../ai/recognize'
 import type { RecognizeSubjectResult } from '../ai/recognize'
 import type { Thing } from '../ai/taxonomy'
 import { useBack } from '../lib/backstack'
+import { cnDate, dateKey } from '../lib/dates'
 import { resolvePhotoTime } from '../lib/exif'
 import type { StickerMeta } from '../lib/types'
 import { MaskEditor } from './MaskEditor'
 import type { MaskBox } from './MaskEditor'
+import './capture-extra.css'
 import { Sparkles, flash, spin, useTilt } from './fx'
 import { Icon, ScanFrameSvg, ThingIcon } from './icons'
 
@@ -34,6 +36,8 @@ export interface CaptureResult {
   comment: string
   /** 主体视觉特征紧凑向量（Int8 Base64），用于个人贴纸记忆 k-NN 检索 */
   embed?: string
+  /** 目标手账页日期（YYYY-MM-DD）；若用户切换为照片 EXIF 拍摄日，则与当前编辑页不同 */
+  targetDate?: string
 }
 
 interface Props {
@@ -43,6 +47,10 @@ interface Props {
   weather?: string
   mood?: string
   recentComments?: string[]
+  /** 批量队列中的当前序号（从 0 开始） */
+  queueIndex?: number
+  /** 批量队列总张数 */
+  queueTotal?: number
   onCancel: () => void
   onDone: (r: CaptureResult) => void
 }
@@ -70,6 +78,8 @@ export function CaptureSheet({
   weather,
   mood,
   recentComments,
+  queueIndex,
+  queueTotal,
   onCancel,
   onDone,
 }: Props) {
@@ -85,18 +95,30 @@ export function CaptureSheet({
   const [embed, setEmbed] = useState<string | undefined>(undefined)
   const [fromMemory, setFromMemory] = useState(false)
   const [comment, setComment] = useState('')
-  /** 评语被手动改过之后，换识别结果时就不再自动覆盖 */
+  /** 评语被手动改过之后，换识别结果或切换目标日期时就不再自动覆盖 */
   const [touched, setTouched] = useState(false)
   const [naming, setNaming] = useState(false)
   const [custom, setCustom] = useState('')
   const [editingMask, setEditingMask] = useState(false)
   const [busy, setBusy] = useState(false)
+  /** 照片 EXIF 拍摄日期（YYYY-MM-DD）；仅当与当前页不同且不在未来时提供切换 */
+  const [exifDateKey, setExifDateKey] = useState<string | null>(null)
+  /** 用户当前选择的目标手账页日期 */
+  const [targetDate, setTargetDate] = useState<string | undefined>(pageDate)
 
   const work = useRef<{ photo: HTMLCanvasElement; res: DetailedCutoutResult } | null>(null)
-  const timeRef = useRef<{ date: Date; hasExactHour: boolean }>({ date: new Date(), hasExactHour: true })
+  const timeRef = useRef<{ date: Date; hasExactHour: boolean; exifDate: Date | null }>({
+    date: new Date(),
+    hasExactHour: true,
+    exifDate: null,
+  })
   const aliveRef = useRef(true)
   const recogSeq = useRef(0)
   const [version, setVersion] = useState(0)
+
+  const todayKey = dateKey()
+  const basePageDate = pageDate ?? todayKey
+  const activeTargetDate = targetDate ?? basePageDate
 
   useEffect(() => {
     aliveRef.current = true
@@ -118,17 +140,25 @@ export function CaptureSheet({
   const diceRef = useRef<HTMLSpanElement>(null)
   useTilt(previewRef, phase === 'ready' && !editingMask)
 
-  const buildCommentCtx = (nextThing: Thing | null, nextVibe: VibeKey | null = vibe): CommentContext => ({
-    thing: nextThing,
-    now: timeRef.current.date,
-    pageDate,
-    hasExactHour: timeRef.current.hasExactHour,
-    weather,
-    mood,
-    vibe: nextVibe,
-    library,
-    recentComments,
-  })
+  const buildCommentCtx = (
+    nextThing: Thing | null,
+    nextVibe: VibeKey | null = vibe,
+    nextTargetDate: string | undefined = targetDate,
+  ): CommentContext => {
+    const effectiveDate = nextTargetDate ?? pageDate
+    const useExifTarget = Boolean(exifDateKey && effectiveDate === exifDateKey && timeRef.current.exifDate)
+    return {
+      thing: nextThing,
+      now: useExifTarget ? timeRef.current.exifDate! : timeRef.current.date,
+      pageDate: effectiveDate,
+      hasExactHour: useExifTarget ? true : timeRef.current.hasExactHour,
+      weather: useExifTarget ? undefined : weather,
+      mood: useExifTarget ? undefined : mood,
+      vibe: nextVibe,
+      library,
+      recentComments,
+    }
+  }
 
   useEffect(() => {
     let alive = true
@@ -147,6 +177,9 @@ export function CaptureSheet({
     setNaming(false)
     setCustom('')
     setEditingMask(false)
+    setBusy(false)
+    setExifDateKey(null)
+    setTargetDate(pageDate)
     const slowTimer = setTimeout(() => alive && setSlow(true), 3500)
     ;(async () => {
       try {
@@ -155,7 +188,17 @@ export function CaptureSheet({
           resolvePhotoTime(photo, pageDate),
         ])
         if (!alive) return
-        timeRef.current = { date: timeInfo.date, hasExactHour: timeInfo.hasExactHour }
+        timeRef.current = {
+          date: timeInfo.date,
+          hasExactHour: timeInfo.hasExactHour,
+          exifDate: timeInfo.exifDate,
+        }
+        const nowTodayKey = dateKey()
+        const currentPageKey = pageDate ?? nowTodayKey
+        const parsedExifKey = timeInfo.exifDate ? dateKey(timeInfo.exifDate) : null
+        if (parsedExifKey && parsedExifKey !== currentPageKey && parsedExifKey <= nowTodayKey) {
+          setExifDateKey(parsedExifKey)
+        }
         setPhase('cutout')
         let res: DetailedCutoutResult
         try {
@@ -280,6 +323,15 @@ export function CaptureSheet({
     return runBoxRecut(w.photo, currentMask, w.res.maskW, w.res.maskH, roiBox)
   }
 
+  const switchTargetDate = (nextDate: string) => {
+    if (nextDate === activeTargetDate) return
+    setTargetDate(nextDate)
+    if (!touched) {
+      setComment(generateComment(buildCommentCtx(thing, vibe, nextDate)))
+      flash(commentRef.current)
+    }
+  }
+
   const confirm = async () => {
     if (!sticker || busy) return
     setBusy(true)
@@ -300,6 +352,7 @@ export function CaptureSheet({
         thing: finalThing,
         comment: comment.trim(),
         embed,
+        targetDate: targetDate ?? pageDate,
       })
     } catch (e) {
       setBusy(false)
@@ -315,7 +368,13 @@ export function CaptureSheet({
           取消
         </button>
         <div className="tb-title">做贴纸</div>
-        <span className="tb-btn ghost" />
+        {queueTotal && queueTotal > 1 ? (
+          <span className="capture-queue-pill" aria-live="polite">
+            第 {(queueIndex ?? 0) + 1} / {queueTotal} 张
+          </span>
+        ) : (
+          <span className="tb-btn ghost" />
+        )}
       </header>
 
       {phase !== 'ready' && phase !== 'error' && (
@@ -510,6 +569,28 @@ export function CaptureSheet({
             <div className="hint">贴上去之后，点一下贴纸就能看大图和这句评语</div>
           </div>
           <div className="capture-foot">
+            {exifDateKey && (
+              <div className="capture-date-bar" role="radiogroup" aria-label="选择贴入日期">
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={activeTargetDate !== exifDateKey}
+                  className={'capture-date-opt' + (activeTargetDate !== exifDateKey ? ' on' : '')}
+                  onClick={() => switchTargetDate(basePageDate)}
+                >
+                  {basePageDate === todayKey ? '贴到今天' : `贴到当前页 (${cnDate(basePageDate)})`}
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={activeTargetDate === exifDateKey}
+                  className={'capture-date-opt exif' + (activeTargetDate === exifDateKey ? ' on' : '')}
+                  onClick={() => switchTargetDate(exifDateKey)}
+                >
+                  贴到拍摄日 ({cnDate(exifDateKey)})
+                </button>
+              </div>
+            )}
             <button className="btn primary big" disabled={busy} onClick={confirm}>
               贴到手账
             </button>

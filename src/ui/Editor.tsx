@@ -1,21 +1,23 @@
-// 手账编辑页：一天一页，贴纸和文字都可以拖动、双指缩放旋转；点一下贴纸看大图和评语
+// 手账编辑页：一天一页，贴纸和文字都可以拖动、双指缩放旋转、磁吸对齐、翻转、手绘涂鸦；点一下贴纸看大图和评语
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent as RPointerEvent, ReactNode } from 'react'
 import { inferThingFromCustomName, rerollComment } from '../ai/comment'
 import { CATEGORY_NAME } from '../ai/taxonomy'
 import type { Category } from '../ai/taxonomy'
 import { cnDate, weekday } from '../lib/dates'
+import { hapticLight, hapticMedium, hapticSnap } from '../lib/haptics'
 import { primeImageUrl } from '../lib/images'
 import { pickPhoto, shareFile } from '../lib/platform'
-import { canvasToBlob, renderPage } from '../lib/render'
+import { canvasToBlob, renderPage, strokePathD } from '../lib/render'
 import { trackSave } from '../lib/saver'
 import { addToLibrary, deletePage, loadLibrary, loadPage, saveImage, savePage, saveThumb } from '../lib/store'
 import { PAPERS, TIP_COLORS, TIP_FONT, TIP_STYLES, paperCss } from '../lib/tipstyle'
 import { PAGE_H, PAGE_W, uid } from '../lib/types'
-import type { Item, Page, PaperKind, StickerItem, StickerMeta, TipItem } from '../lib/types'
+import type { Item, Page, PaperKind, StickerItem, StickerMeta, StrokeItem, TipItem } from '../lib/types'
 import { CaptureSheet } from './CaptureSheet'
 import type { CaptureResult } from './CaptureSheet'
 import { Sheet, StickerImg, TipView, toast } from './common'
+import './editor-extra.css'
 import { Sparkles, cssVars } from './fx'
 import {
   Icon,
@@ -52,8 +54,23 @@ const SLOTS: [number, number][] = [
   [180, 330],
 ]
 
+// 自由画笔暖色手账调色板（6色）
+const DRAW_COLORS = ['#4a382c', '#e58f6b', '#e06d66', '#f0b84c', '#63a995', '#7699c9'] as const
+const PEN_WIDTHS = [2.5, 4.8, 8.2] as const
+const HIGHLIGHTER_WIDTHS = [12, 18, 26] as const
+const WIDTH_DOT_PX = [6, 10, 14] as const
+
+const SNAP_POS_THRESHOLD = 6
+const SNAP_ROT_THRESHOLD = 4
+
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
 const rand = (a: number, b: number) => a + Math.random() * (b - a)
+const round1 = (v: number) => Math.round(v * 10) / 10
+
+function normalizeSnapDeg(deg: number): number {
+  const norm = (((deg % 360) + 540) % 360) - 180
+  return norm === -180 ? 180 : norm
+}
 
 interface Pt {
   x: number
@@ -70,6 +87,14 @@ interface Gesture {
   moved: boolean
 }
 
+interface SnapState {
+  x: boolean
+  y: boolean
+  rot: number | null
+}
+
+const NO_SNAP: SnapState = { x: false, y: false, rot: null }
+
 type SheetKind = null | 'paper' | 'mood' | 'library' | 'tip'
 
 interface Props {
@@ -78,37 +103,61 @@ interface Props {
   pages?: Page[]
   /** 从首页带过来的、待处理的照片 */
   initialPhoto?: Blob | null
+  /** 批量导入的多张照片队列 */
+  initialPhotos?: Blob[]
   /** 从贴纸库带过来的、要贴上的贴纸 */
   initialSticker?: StickerMeta | null
+  /** 切换到其他日期的手账页 */
+  onSwitchDate?: (date: string) => void
   onBack: () => void
 }
 
-export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Props) {
+export function Editor({ date, pages, initialPhoto, initialPhotos, initialSticker, onSwitchDate, onBack }: Props) {
   const [page, setPage] = useState<Page | null>(null)
   const [sel, setSel] = useState<string | null>(null)
   const [sheet, setSheet] = useState<SheetKind>(null)
   /** 正在点开看的贴纸 */
   const [viewing, setViewing] = useState<string | null>(null)
-  const [photo, setPhoto] = useState<Blob | null>(initialPhoto ?? null)
+  /** 多图导入队列：依次送进 CaptureSheet 处理 */
+  const [photoQueue, setPhotoQueue] = useState<Blob[]>(() =>
+    initialPhotos && initialPhotos.length > 0 ? [...initialPhotos] : initialPhoto ? [initialPhoto] : [],
+  )
+  const [captureSeq, setCaptureSeq] = useState(0)
+  const [crossDateJump, setCrossDateJump] = useState<string | null>(null)
+
   const [library, setLibrary] = useState<StickerMeta[]>([])
   const [libFilter, setLibFilter] = useState<string>('all')
   const [k, setK] = useState(1)
   const [canUndo, setCanUndo] = useState(false)
+  const [canRedo, setCanRedo] = useState(false)
   /** 正在被拖着走的元素：稍微「拎起来」一点 */
   const [dragId, setDragId] = useState<string | null>(null)
   /** 贴纸落到纸上时迸出的小星星 */
   const [bursts, setBursts] = useState<{ key: string; x: number; y: number }[]>([])
+  /** 磁吸辅助线与角度锁定显示 */
+  const [snapGuides, setSnapGuides] = useState<SnapState>(NO_SNAP)
+
+  /** 自由画笔模式 */
+  const [drawMode, setDrawMode] = useState(false)
+  const [drawPen, setDrawPen] = useState<'pen' | 'highlighter'>('pen')
+  const [drawColor, setDrawColor] = useState<string>(DRAW_COLORS[0])
+  const [drawWidthIdx, setDrawWidthIdx] = useState<number>(1)
+  const [draftPoints, setDraftPoints] = useState<[number, number][] | null>(null)
 
   const pageRef = useRef<Page | null>(null)
   const selRef = useRef<string | null>(null)
   const kRef = useRef(1)
   const dirty = useRef(false)
   const history = useRef<Page[]>([])
+  const future = useRef<Page[]>([])
   const wrapRef = useRef<HTMLDivElement>(null)
   const stageRef = useRef<HTMLDivElement>(null)
   const ptrs = useRef(new Map<number, Pt>())
   const gest = useRef<Gesture | null>(null)
+  const snapLock = useRef<SnapState>(NO_SNAP)
   const lastTap = useRef({ id: '', t: 0 })
+  const drawPtrId = useRef<number | null>(null)
+  const draftPtsRef = useRef<[number, number][]>([])
   /** 打开页面时各元素错峰入场的延迟（毫秒），播完就清掉 */
   const introDelay = useRef(new Map<string, number>())
   /** 这次新贴上去的贴纸：入场用「啪地贴上」的动画 */
@@ -118,14 +167,18 @@ export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Pr
   selRef.current = sel
   kRef.current = k
 
+  const activePhoto = photoQueue[0] ?? null
+  const currentDrawWidth = (drawPen === 'highlighter' ? HIGHLIGHTER_WIDTHS : PEN_WIDTHS)[drawWidthIdx]
+
   // ---------- 动效 ----------
-  const later = (fn: () => void, ms: number) => {
+  const later = useCallback((fn: () => void, ms: number) => {
     const t = setTimeout(() => {
       timers.current.delete(t)
       fn()
     }, ms)
     timers.current.add(t)
-  }
+  }, [])
+
   useEffect(() => {
     const all = timers.current
     return () => {
@@ -144,9 +197,33 @@ export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Pr
     }, delay + 170)
   }
 
+  // ---------- 保存 ----------
+  const persist = useCallback(async (p: Page, withThumb: boolean) => {
+    if (p.items.length === 0) {
+      await deletePage(p.date) // 空白页不留记录
+      return
+    }
+    await savePage(p)
+    if (withThumb) {
+      const canvas = await renderPage(p, 1)
+      await saveThumb(p.date, await canvasToBlob(canvas, 'image/jpeg', 0.82))
+    }
+  }, [])
+
   // ---------- 加载 ----------
   useEffect(() => {
     let alive = true
+    history.current = []
+    future.current = []
+    setCanUndo(false)
+    setCanRedo(false)
+    setSel(null)
+    setViewing(null)
+    setDrawMode(false)
+    setSnapGuides(NO_SNAP)
+    snapLock.current = NO_SNAP
+    dirty.current = false
+
     Promise.all([loadPage(date), loadLibrary()]).then(([p, lib]) => {
       if (!alive) return
       // 纸先落下，上面的东西再一个个冒出来
@@ -165,6 +242,11 @@ export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Pr
     })
     return () => {
       alive = false
+      const prev = pageRef.current
+      if (prev && dirty.current) {
+        dirty.current = false
+        trackSave(persist(prev, true))
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [date])
@@ -184,19 +266,6 @@ export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Pr
     return () => ro.disconnect()
   }, [])
 
-  // ---------- 保存 ----------
-  const persist = useCallback(async (p: Page, withThumb: boolean) => {
-    if (p.items.length === 0) {
-      await deletePage(p.date) // 空白页不留记录
-      return
-    }
-    await savePage(p)
-    if (withThumb) {
-      const canvas = await renderPage(p, 1)
-      await saveThumb(p.date, await canvasToBlob(canvas, 'image/jpeg', 0.82))
-    }
-  }, [])
-
   useEffect(() => {
     if (!page || !dirty.current) return
     const t = setTimeout(() => trackSave(persist(page, false)), 500)
@@ -207,17 +276,22 @@ export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Pr
   useEffect(
     () => () => {
       const p = pageRef.current
-      if (p && dirty.current) trackSave(persist(p, true))
+      if (p && dirty.current) {
+        dirty.current = false
+        trackSave(persist(p, true))
+      }
     },
     [persist],
   )
 
-  // ---------- 修改 ----------
+  // ---------- 修改 / 撤销 / 重做 ----------
   const snapshot = () => {
     if (!pageRef.current) return
     history.current.push(pageRef.current)
     if (history.current.length > 40) history.current.shift()
+    future.current = []
     setCanUndo(true)
+    setCanRedo(false)
   }
 
   const commit = (fn: (p: Page) => Page, record = true) => {
@@ -233,13 +307,51 @@ export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Pr
   const undo = () => {
     const prev = history.current.pop()
     if (!prev) return
+    if (pageRef.current) {
+      future.current.push(pageRef.current)
+      if (future.current.length > 40) future.current.shift()
+    }
     dirty.current = true
     setPage({ ...prev, updatedAt: Date.now() })
     setSel(null)
     setCanUndo(history.current.length > 0)
+    setCanRedo(future.current.length > 0)
+    hapticLight()
   }
 
-  // ---------- 手势 ----------
+  const redo = () => {
+    const next = future.current.pop()
+    if (!next) return
+    if (pageRef.current) {
+      history.current.push(pageRef.current)
+      if (history.current.length > 40) history.current.shift()
+    }
+    dirty.current = true
+    setPage({ ...next, updatedAt: Date.now() })
+    setSel(null)
+    setCanUndo(history.current.length > 0)
+    setCanRedo(future.current.length > 0)
+    hapticLight()
+  }
+
+  // ---------- 手势（含磁吸居中与 90° 角度吸附） ----------
+  const updateSnapState = (nextSnap: SnapState) => {
+    const prev = snapLock.current
+    const enteredX = nextSnap.x && !prev.x
+    const enteredY = nextSnap.y && !prev.y
+    const enteredRot = nextSnap.rot !== null && nextSnap.rot !== prev.rot
+    if (enteredX || enteredY || enteredRot) hapticSnap()
+    snapLock.current = nextSnap
+    setSnapGuides((cur) =>
+      cur.x === nextSnap.x && cur.y === nextSnap.y && cur.rot === nextSnap.rot ? cur : nextSnap,
+    )
+  }
+
+  const clearSnapState = () => {
+    snapLock.current = NO_SNAP
+    setSnapGuides((cur) => (cur.x || cur.y || cur.rot !== null ? NO_SNAP : cur))
+  }
+
   const begin = (id: string, mode: Gesture['mode'], moved = false) => {
     const start = pageRef.current?.items.find((it) => it.id === id)
     if (!start) return
@@ -247,10 +359,17 @@ export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Pr
       start.kind === 'sticker'
         ? (pageRef.current!.items.filter((it) => it.kind === 'tip' && it.anchor === id) as TipItem[])
         : []
+    const nearest90 = Math.round(start.rot / 90) * 90
+    snapLock.current = {
+      x: Math.abs(start.x - PAGE_W / 2) <= SNAP_POS_THRESHOLD,
+      y: Math.abs(start.y - PAGE_H / 2) <= SNAP_POS_THRESHOLD,
+      rot: Math.abs(start.rot - nearest90) <= SNAP_ROT_THRESHOLD ? normalizeSnapDeg(nearest90) : null,
+    }
     gest.current = { id, mode, start, followers, p0: [...ptrs.current.values()].map((p) => ({ ...p })), moved }
   }
 
   const onPointerDown = (e: RPointerEvent<HTMLDivElement>) => {
+    if (drawMode) return
     const target = e.target as HTMLElement
     const onHandle = !!target.closest('[data-handle]')
     const hitId = target.closest<HTMLElement>('[data-id]')?.dataset.id ?? null
@@ -274,6 +393,7 @@ export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Pr
   }
 
   const onPointerMove = (e: RPointerEvent<HTMLDivElement>) => {
+    if (drawMode) return
     if (!ptrs.current.has(e.pointerId)) return
     ptrs.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
     const g = gest.current
@@ -312,13 +432,40 @@ export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Pr
       next = { x: s.x + dx / scaleK, y: s.y + dy / scaleK }
     }
 
-    if (next.x !== undefined) next.x = clamp(next.x, 0, PAGE_W)
-    if (next.y !== undefined) next.y = clamp(next.y, 0, PAGE_H)
+    let snappedX = false
+    let snappedY = false
+    let snappedRot: number | null = null
+
+    if (next.x !== undefined) {
+      next.x = clamp(next.x, 0, PAGE_W)
+      if (Math.abs(next.x - PAGE_W / 2) <= SNAP_POS_THRESHOLD) {
+        next.x = PAGE_W / 2
+        snappedX = true
+      }
+    }
+    if (next.y !== undefined) {
+      next.y = clamp(next.y, 0, PAGE_H)
+      if (Math.abs(next.y - PAGE_H / 2) <= SNAP_POS_THRESHOLD) {
+        next.y = PAGE_H / 2
+        snappedY = true
+      }
+    }
+    if (next.rot !== undefined) {
+      const nearest90 = Math.round(next.rot / 90) * 90
+      if (Math.abs(next.rot - nearest90) <= SNAP_ROT_THRESHOLD) {
+        next.rot = nearest90
+        snappedRot = normalizeSnapDeg(nearest90)
+      }
+    }
+
     if (!g.moved) {
       g.moved = true
       snapshot()
       if (g.mode === 'move') setDragId(g.id)
     }
+
+    updateSnapState({ x: snappedX, y: snappedY, rot: snappedRot })
+
     const patches = new Map<string, Partial<Item>>([[g.id, next]])
     if (g.followers.length) {
       // 贴纸怎么动，挂在它上面的文字就绕着贴纸中心做同样的平移 / 旋转 / 缩放
@@ -345,6 +492,7 @@ export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Pr
   }
 
   const onPointerUp = (e: RPointerEvent<HTMLDivElement>) => {
+    if (drawMode) return
     if (!ptrs.current.delete(e.pointerId)) return
     const g = gest.current
     if (ptrs.current.size > 0) {
@@ -354,6 +502,7 @@ export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Pr
     }
     gest.current = null
     setDragId(null)
+    clearSnapState()
     if (!g) {
       setSel(null) // 点了空白处
       return
@@ -365,18 +514,105 @@ export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Pr
       if (g.start.kind === 'sticker') {
         // 实拍主角贴纸点一下看大图与评语；手账装饰贴纸保持选中，直接拖动/旋转缩放/调层级
         if (!isDecoItem(g.start)) setViewing(g.id)
-      } else if (isDouble) {
+      } else if (g.start.kind === 'tip' && isDouble) {
         setSheet('tip')
       }
     }
   }
+
+  // ---------- 自由手绘交互 ----------
+  const toStagePoint = (clientX: number, clientY: number): [number, number] | null => {
+    const rect = stageRef.current?.getBoundingClientRect()
+    if (!rect || rect.width === 0 || rect.height === 0) return null
+    const x = clamp(((clientX - rect.left) / rect.width) * PAGE_W, 0, PAGE_W)
+    const y = clamp(((clientY - rect.top) / rect.height) * PAGE_H, 0, PAGE_H)
+    return [round1(x), round1(y)]
+  }
+
+  const onDrawDown = (e: RPointerEvent<SVGSVGElement>) => {
+    e.stopPropagation()
+    if (drawPtrId.current !== null) return
+    const pt = toStagePoint(e.clientX, e.clientY)
+    if (!pt) return
+    drawPtrId.current = e.pointerId
+    e.currentTarget.setPointerCapture(e.pointerId)
+    draftPtsRef.current = [pt]
+    setDraftPoints([pt])
+  }
+
+  const onDrawMove = (e: RPointerEvent<SVGSVGElement>) => {
+    e.stopPropagation()
+    if (drawPtrId.current !== e.pointerId) return
+    const pt = toStagePoint(e.clientX, e.clientY)
+    if (!pt) return
+    const pts = draftPtsRef.current
+    const last = pts[pts.length - 1]
+    if (last && Math.hypot(pt[0] - last[0], pt[1] - last[1]) < 2) return
+    pts.push(pt)
+    setDraftPoints([...pts])
+  }
+
+  const finishDrawStroke = (e: RPointerEvent<SVGSVGElement>) => {
+    e.stopPropagation()
+    if (drawPtrId.current !== e.pointerId) return
+    drawPtrId.current = null
+    const pts = draftPtsRef.current
+    draftPtsRef.current = []
+    setDraftPoints(null)
+    if (pts.length === 0) return
+    const stroke: StrokeItem = {
+      id: uid(),
+      kind: 'stroke',
+      x: 0,
+      y: 0,
+      rot: 0,
+      scale: 1,
+      points: pts,
+      color: drawColor,
+      width: currentDrawWidth,
+      pen: drawPen,
+    }
+    commit((p) => ({ ...p, items: [...p.items, stroke] }))
+  }
+
+  const enterDrawMode = () => {
+    setSel(null)
+    setSheet(null)
+    setDrawMode(true)
+    hapticLight()
+  }
+
+  const exitDrawMode = () => {
+    drawPtrId.current = null
+    draftPtsRef.current = []
+    setDraftPoints(null)
+    setDrawMode(false)
+    hapticLight()
+  }
+
+  const undoLastStroke = () => {
+    const items = pageRef.current?.items
+    if (!items) return
+    let idx = -1
+    for (let i = items.length - 1; i >= 0; i--) {
+      if (items[i].kind === 'stroke') {
+        idx = i
+        break
+      }
+    }
+    if (idx < 0) return
+    commit((p) => ({ ...p, items: p.items.filter((_, i) => i !== idx) }))
+    hapticLight()
+  }
+
+  const hasStroke = Boolean(page?.items.some((it) => it.kind === 'stroke'))
 
   // ---------- 添加内容 ----------
   function stickerFromMeta(
     meta: StickerMeta,
     existing: Item[],
     maxSide?: number,
-    ctx?: { page?: Page | null; lib?: StickerMeta[] },
+    ctx?: { page?: Page | null; lib?: StickerMeta[]; pageDate?: string },
   ): StickerItem {
     const deco = isDecoMeta(meta)
     const decoMax = (meta as DecoMeta).defaultSize ?? 112
@@ -408,7 +644,7 @@ export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Pr
         comment = rerollComment('', {
           thing,
           now: new Date(meta.createdAt),
-          pageDate: date,
+          pageDate: ctx?.pageDate ?? date,
           weather: activePage?.weather,
           mood: activePage?.mood,
           recentComments: [...pageRecent, ...recentComments],
@@ -433,8 +669,14 @@ export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Pr
     return item
   }
 
+  const shiftPhotoQueue = () => {
+    setPhotoQueue((q) => q.slice(1))
+    setCaptureSeq((n) => n + 1)
+  }
+
   const onCaptureDone = async (r: CaptureResult) => {
-    setPhoto(null)
+    const remaining = Math.max(0, photoQueue.length - 1)
+    shiftPhotoQueue()
     const imgId = await saveImage(r.blob)
     primeImageUrl(imgId, r.blob)
     const meta: StickerMeta = {
@@ -447,18 +689,64 @@ export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Pr
       createdAt: Date.now(),
     }
     await addToLibrary(meta)
-    setLibrary((lib) => [meta, ...lib])
-    const st = stickerFromMeta(meta, pageRef.current?.items ?? [], r.style === 'polaroid' ? 150 : 170)
+    const nextLib = [meta, ...library]
+    setLibrary(nextLib)
+
+    const targetDate = (r as CaptureResult & { targetDate?: string }).targetDate
+    if (targetDate && targetDate !== date) {
+      const targetPage = await loadPage(targetDate)
+      const st = stickerFromMeta(meta, targetPage.items, r.style === 'polaroid' ? 150 : 170, {
+        page: targetPage,
+        lib: nextLib,
+        pageDate: targetDate,
+      })
+      if (r.comment) st.comment = r.comment
+      const updatedTarget: Page = {
+        ...targetPage,
+        items: [...targetPage.items, st],
+        updatedAt: Date.now(),
+      }
+      await trackSave(
+        (async () => {
+          await savePage(updatedTarget)
+          const canvas = await renderPage(updatedTarget, 1)
+          await saveThumb(targetDate, await canvasToBlob(canvas, 'image/jpeg', 0.82))
+        })(),
+      )
+      hapticMedium()
+      toast(`已贴到 ${cnDate(targetDate)} 的手账`)
+      if (onSwitchDate) {
+        setCrossDateJump(targetDate)
+        later(() => setCrossDateJump((cur) => (cur === targetDate ? null : cur)), 4500)
+      }
+      return
+    }
+
+    const st = stickerFromMeta(meta, pageRef.current?.items ?? [], r.style === 'polaroid' ? 150 : 170, {
+      lib: nextLib,
+    })
     if (r.comment) st.comment = r.comment
     land(st)
     commit((p) => ({ ...p, items: [...p.items, st] }))
     setSel(null)
-    toast('贴好啦，点一下贴纸可以看大图和评语')
+    hapticMedium()
+    toast(remaining > 0 ? `贴好啦，还有 ${remaining} 张待处理` : '贴好啦，点一下贴纸可以看大图和评语')
+  }
+
+  const switchToDate = async (targetDate: string) => {
+    if (!onSwitchDate) return
+    setCrossDateJump(null)
+    const p = pageRef.current
+    if (p && dirty.current) {
+      dirty.current = false
+      await trackSave(persist(p, true)).catch(() => undefined)
+    }
+    onSwitchDate(targetDate)
   }
 
   const takePhoto = async (source: 'camera' | 'album') => {
     const blob = await pickPhoto(source)
-    if (blob) setPhoto(blob)
+    if (blob) setPhotoQueue((q) => [...q, blob])
   }
 
   const addText = () => {
@@ -484,6 +772,32 @@ export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Pr
     commit((p) => ({ ...p, items: [...p.items, st] }))
     setSel(st.id)
     setSheet(null)
+    hapticMedium()
+  }
+
+  /** 将贴纸评语钉成一条绑定在该贴纸下方的手账文字便签 */
+  const pinCommentAsTip = (sticker: StickerItem, text: string) => {
+    const trimmed = text.trim()
+    if (!trimmed) return
+    const halfH = (sticker.h * sticker.scale) / 2
+    const belowY = sticker.y + halfH + 22
+    const tipY = belowY <= PAGE_H - 36 ? clamp(belowY, 76, PAGE_H - 36) : clamp(sticker.y - halfH - 22, 76, PAGE_H - 36)
+    const tip: TipItem = {
+      id: uid(),
+      kind: 'tip',
+      text: trimmed,
+      style: 'bubble',
+      color: TIP_COLORS[0],
+      x: clamp(sticker.x, 62, PAGE_W - 62),
+      y: tipY,
+      rot: clamp(sticker.rot * 0.35, -4, 4),
+      scale: 1,
+      anchor: sticker.id,
+    }
+    commit((p) => ({ ...p, items: [...p.items, tip] }))
+    setSel(tip.id)
+    hapticMedium()
+    toast('评语已贴到手账页上')
   }
 
   // ---------- 选中元素的操作 ----------
@@ -530,6 +844,7 @@ export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Pr
     commit((p) => ({ ...p, items: p.items.filter((it) => it.id !== sel && !(it.kind === 'tip' && it.anchor === sel)) }))
     setSel(null)
     setSheet(null)
+    hapticLight()
   }
 
   const reorder = (dir: 1 | -1) => {
@@ -542,6 +857,13 @@ export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Pr
       ;[items[i], items[j]] = [items[j], items[i]]
       return { ...p, items }
     })
+    hapticLight()
+  }
+
+  const toggleFlipX = () => {
+    if (!selected || selected.kind !== 'sticker') return
+    patchItem(selected.id, { flipX: !selected.flipX }, true)
+    hapticLight()
   }
 
   const duplicate = () => {
@@ -549,6 +871,7 @@ export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Pr
     const copy = { ...selected, id: uid(), x: clamp(selected.x + 18, 0, PAGE_W), y: clamp(selected.y + 18, 0, PAGE_H) }
     commit((p) => ({ ...p, items: [...p.items, copy] }))
     setSel(copy.id)
+    hapticLight()
   }
 
   const closeTipSheet = () => {
@@ -565,6 +888,7 @@ export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Pr
     setExporting(true)
     setSnap((n) => n + 1)
     setSel(null)
+    setDrawMode(false)
     try {
       const canvas = await renderPage(page, 3)
       const blob = await canvasToBlob(canvas, 'image/png')
@@ -587,6 +911,8 @@ export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Pr
   }
 
   const ink = PAPERS[page?.paper ?? 'grid'].ink
+  const canPinComment =
+    selected?.kind === 'sticker' && !isDecoItem(selected) && Boolean(selected.comment?.trim())
 
   return (
     <div className="editor">
@@ -601,6 +927,9 @@ export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Pr
         <div className="tb-actions">
           <button className="tb-icon" disabled={!canUndo} onClick={undo} aria-label="撤销">
             <Icon name="undo" size={20} />
+          </button>
+          <button className="tb-icon" disabled={!canRedo} onClick={redo} aria-label="重做">
+            <Icon name="redo" size={20} />
           </button>
           <button className="tb-btn accent" disabled={!page?.items.length || exporting} onClick={exportPage}>
             {exporting ? (
@@ -620,7 +949,7 @@ export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Pr
           {page && (
             <div
               ref={stageRef}
-              className="stage"
+              className={'stage' + (drawMode ? ' drawing-active' : '')}
               style={{ width: PAGE_W, height: PAGE_H, transform: `scale(${k})`, ...paperCss(page.paper) }}
               onPointerDown={onPointerDown}
               onPointerMove={onPointerMove}
@@ -635,7 +964,7 @@ export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Pr
                 <button
                   className="ph-mood"
                   onPointerDown={(e) => e.stopPropagation()}
-                  onClick={() => setSheet('mood')}
+                  onClick={() => !drawMode && setSheet('mood')}
                   aria-label="天气和心情"
                 >
                   <span className="pop-swap" key={page.weather + page.mood}>
@@ -646,7 +975,7 @@ export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Pr
                 <i style={{ borderColor: ink }} />
               </div>
 
-              {page.items.length === 0 && (
+              {page.items.length === 0 && !drawMode && (
                 <div className="stage-empty" style={{ color: ink }}>
                   <div className="big">
                     <Icon name="camera-illust" size={46} />
@@ -658,6 +987,35 @@ export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Pr
               )}
 
               {page.items.map((it) => {
+                if (it.kind === 'stroke') {
+                  const hasTransform = it.x !== 0 || it.y !== 0 || it.rot !== 0 || it.scale !== 1
+                  return (
+                    <svg
+                      key={it.id}
+                      className="stroke-item"
+                      viewBox={`0 0 ${PAGE_W} ${PAGE_H}`}
+                      width={PAGE_W}
+                      height={PAGE_H}
+                      aria-hidden="true"
+                    >
+                      <g
+                        transform={
+                          hasTransform ? `translate(${it.x} ${it.y}) rotate(${it.rot}) scale(${it.scale})` : undefined
+                        }
+                      >
+                        <path
+                          d={strokePathD(it.points)}
+                          fill="none"
+                          stroke={it.color}
+                          strokeWidth={it.width}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          strokeOpacity={it.pen === 'highlighter' ? 0.36 : 0.92}
+                        />
+                      </g>
+                    </svg>
+                  )
+                }
                 return (
                   <div
                     key={it.id}
@@ -675,7 +1033,12 @@ export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Pr
                       style={{ animationDelay: (introDelay.current.get(it.id) ?? 0) + 'ms' }}
                     >
                       {it.kind === 'sticker' ? (
-                        <StickerImg imgId={it.imgId} w={it.w} h={it.h} className="sticker-img" />
+                        <StickerImg
+                          imgId={it.imgId}
+                          w={it.w}
+                          h={it.h}
+                          className={'sticker-img' + (it.flipX ? ' flipped' : '')}
+                        />
                       ) : (
                         <TipView text={it.text} style={it.style} color={it.color} />
                       )}
@@ -684,12 +1047,21 @@ export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Pr
                 )
               })}
 
+              {/* 磁吸辅助线与角度提示 */}
+              {snapGuides.x && <div className="snap-guide snap-guide-v" style={{ left: PAGE_W / 2 }} aria-hidden="true" />}
+              {snapGuides.y && <div className="snap-guide snap-guide-h" style={{ top: PAGE_H / 2 }} aria-hidden="true" />}
+              {snapGuides.rot !== null && (
+                <div className="snap-angle-pill" aria-hidden="true">
+                  {snapGuides.rot}°
+                </div>
+              )}
+
               {/* 选中框单独画在最上层：不管元素被谁压着，缩放把手都点得到 */}
               {bursts.map((b) => (
                 <Sparkles key={b.key} x={b.x} y={b.y} />
               ))}
 
-              {selected && selSize && (
+              {!drawMode && selected && selected.kind !== 'stroke' && selSize && (
                 <div
                   className={'sel-overlay' + (dragId ? ' dragging' : '')}
                   style={{
@@ -705,19 +1077,136 @@ export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Pr
                   </div>
                 </div>
               )}
+
+              {/* 自由画笔交互层 */}
+              {drawMode && (
+                <>
+                  <div className="draw-mode-badge" aria-hidden="true">
+                    <Icon name="pen" size={12} active />
+                    {drawPen === 'highlighter' ? '荧光笔绘制中' : '画笔绘制中'}
+                  </div>
+                  <svg
+                    className="draw-layer"
+                    viewBox={`0 0 ${PAGE_W} ${PAGE_H}`}
+                    width={PAGE_W}
+                    height={PAGE_H}
+                    onPointerDown={onDrawDown}
+                    onPointerMove={onDrawMove}
+                    onPointerUp={finishDrawStroke}
+                    onPointerCancel={finishDrawStroke}
+                  >
+                    {draftPoints && draftPoints.length > 0 && (
+                      <path
+                        d={strokePathD(draftPoints)}
+                        fill="none"
+                        stroke={drawColor}
+                        strokeWidth={currentDrawWidth}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeOpacity={drawPen === 'highlighter' ? 0.36 : 0.92}
+                      />
+                    )}
+                  </svg>
+                </>
+              )}
             </div>
           )}
           {snap > 0 && <i className="shutter" key={snap} />}
         </div>
       </div>
 
-      {selected ? (
-        <nav className="toolbar" key="selected">
+      {crossDateJump && onSwitchDate && !activePhoto && (
+        <button className="cross-date-pill" onClick={() => switchToDate(crossDateJump)}>
+          已贴到 {cnDate(crossDateJump)} · <em>去看看</em>
+          <Icon name="chevron-right" size={14} />
+        </button>
+      )}
+
+      {drawMode ? (
+        <nav className="draw-bar" key="draw" aria-label="画笔工具栏">
+          <div className="draw-bar-row">
+            <div className="draw-pen-seg" role="tablist" aria-label="笔刷类型">
+              <button
+                className={drawPen === 'pen' ? 'on' : ''}
+                onClick={() => {
+                  setDrawPen('pen')
+                  hapticLight()
+                }}
+              >
+                钢笔
+              </button>
+              <button
+                className={drawPen === 'highlighter' ? 'on' : ''}
+                onClick={() => {
+                  setDrawPen('highlighter')
+                  hapticLight()
+                }}
+              >
+                荧光笔
+              </button>
+            </div>
+            <div className="draw-widths" aria-label="笔刷粗细">
+              {WIDTH_DOT_PX.map((dot, i) => (
+                <button
+                  key={dot}
+                  className={'draw-width-btn' + (drawWidthIdx === i ? ' on' : '')}
+                  aria-label={`粗细 ${i + 1}`}
+                  onClick={() => {
+                    setDrawWidthIdx(i)
+                    hapticLight()
+                  }}
+                >
+                  <i style={{ width: dot, height: dot, background: drawColor }} />
+                </button>
+              ))}
+            </div>
+            <button className="draw-undo-btn" disabled={!hasStroke} onClick={undoLastStroke} aria-label="撤销上一笔">
+              <Icon name="undo" size={15} />
+              撤一笔
+            </button>
+          </div>
+          <div className="draw-bar-row">
+            <div className="draw-colors" aria-label="画笔颜色">
+              {DRAW_COLORS.map((c) => (
+                <button
+                  key={c}
+                  className={'draw-color-btn' + (drawColor === c ? ' on' : '')}
+                  style={{ background: c }}
+                  aria-label={'画笔颜色 ' + c}
+                  onClick={() => {
+                    setDrawColor(c)
+                    hapticLight()
+                  }}
+                />
+              ))}
+            </div>
+            <button className="draw-done-btn" onClick={exitDrawMode}>
+              完成
+            </button>
+          </div>
+        </nav>
+      ) : selected && selected.kind !== 'stroke' ? (
+        <nav className="toolbar selected-bar" key="selected">
           {selected.kind === 'tip' ? (
             <Tool icon={<Icon name="edit" size={21} />} label="编辑" onClick={() => setSheet('tip')} />
           ) : !isDecoItem(selected) ? (
             <Tool icon={<Icon name="search" size={21} />} label="查看" onClick={() => setViewing(selected.id)} />
           ) : null}
+          {canPinComment && selected.kind === 'sticker' && (
+            <Tool
+              icon={<Icon name="pin" size={21} />}
+              label="评语贴页"
+              onClick={() => pinCommentAsTip(selected, selected.comment!)}
+            />
+          )}
+          {selected.kind === 'sticker' && (
+            <Tool
+              icon={<Icon name="flip-h" size={21} active={Boolean(selected.flipX)} />}
+              label="翻转"
+              active={Boolean(selected.flipX)}
+              onClick={toggleFlipX}
+            />
+          )}
           <Tool icon={<Icon name="layer-up" size={21} />} label="上移" onClick={() => reorder(1)} />
           <Tool icon={<Icon name="layer-down" size={21} />} label="下移" onClick={() => reorder(-1)} />
           <Tool icon={<Icon name="copy" size={21} />} label="复制" onClick={duplicate} />
@@ -730,6 +1219,7 @@ export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Pr
           <Tool icon={<Icon name="album" size={21} />} label="相册" onClick={() => takePhoto('album')} />
           <Tool icon={<Icon name="stickers" size={21} />} label="贴纸" onClick={() => setSheet('library')} />
           <Tool icon={<Icon name="text" size={21} />} label="文字" onClick={addText} />
+          <Tool icon={<Icon name="pen" size={21} />} label="画笔" onClick={enterDrawMode} />
           <Tool icon={<Icon name="paper" size={21} />} label="纸张" onClick={() => setSheet('paper')} />
           <Tool icon={<Icon name="mood" size={21} />} label="心情" onClick={() => setSheet('mood')} />
         </nav>
@@ -847,15 +1337,16 @@ export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Pr
         />
       )}
 
-      {photo && (
+      {activePhoto && (
         <CaptureSheet
-          photo={photo}
+          key={captureSeq}
+          photo={activePhoto}
           library={library}
           pageDate={date}
           weather={page?.weather}
           mood={page?.mood}
           recentComments={recentComments}
-          onCancel={() => setPhoto(null)}
+          onCancel={shiftPhotoQueue}
           onDone={onCaptureDone}
         />
       )}
@@ -863,9 +1354,21 @@ export function Editor({ date, pages, initialPhoto, initialSticker, onBack }: Pr
   )
 }
 
-function Tool({ icon, label, onClick, primary }: { icon: ReactNode; label: string; onClick: () => void; primary?: boolean }) {
+function Tool({
+  icon,
+  label,
+  onClick,
+  primary,
+  active,
+}: {
+  icon: ReactNode
+  label: string
+  onClick: () => void
+  primary?: boolean
+  active?: boolean
+}) {
   return (
-    <button className={'tool' + (primary ? ' primary' : '')} onClick={onClick}>
+    <button className={'tool' + (primary ? ' primary' : '') + (active ? ' active' : '')} onClick={onClick}>
       <span>{icon}</span>
       {label}
     </button>

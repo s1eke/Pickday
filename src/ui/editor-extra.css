@@ -1,0 +1,316 @@
+/* 编辑页进阶增强样式：重做顶栏、磁吸参考线、贴纸翻转、自由画笔层与笔刷工具栏 */
+
+.editor .topbar .tb-actions {
+  gap: 2px;
+}
+
+.editor .topbar .tb-icon {
+  width: 34px;
+  height: 36px;
+  border-radius: 10px;
+  transition:
+    transform 0.18s var(--spring),
+    background-color 0.18s,
+    opacity 0.18s;
+}
+
+.editor .topbar .tb-icon:active:not(:disabled) {
+  transform: scale(0.9);
+  background: rgba(229, 143, 107, 0.14);
+}
+
+/* 贴纸水平镜像翻转（挂在图片本身，不干扰外层定位和入场动画） */
+.sticker-img.flipped {
+  transform: scaleX(-1);
+}
+
+/* 工具栏紧凑自适应（支持 7~8 个操作项不换行不挤压） */
+.editor .toolbar {
+  gap: 2px;
+}
+
+.editor .toolbar .tool {
+  min-width: 0;
+  font-size: 11px;
+}
+
+.editor .toolbar .tool span {
+  width: 36px;
+  height: 32px;
+}
+
+.editor .toolbar.selected-bar {
+  overflow-x: auto;
+  justify-content: flex-start;
+  scrollbar-width: none;
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+.editor .toolbar.selected-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.editor .toolbar.selected-bar .tool {
+  flex: 1 0 48px;
+}
+
+.editor .toolbar .tool.active {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.editor .toolbar .tool.active span {
+  background: rgba(229, 143, 107, 0.16);
+  color: var(--accent);
+}
+
+/* ---------- 磁吸对齐辅助线 ---------- */
+.snap-guide {
+  position: absolute;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.snap-guide-v {
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-left: 1px dashed rgba(229, 143, 107, 0.8);
+  transform: translateX(-0.5px);
+}
+
+.snap-guide-h {
+  left: 0;
+  right: 0;
+  height: 0;
+  border-top: 1px dashed rgba(229, 143, 107, 0.8);
+  transform: translateY(-0.5px);
+}
+
+.snap-angle-pill {
+  position: absolute;
+  top: 66px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(74, 56, 44, 0.84);
+  color: #fffaf2;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.3px;
+  pointer-events: none;
+  z-index: 6;
+  box-shadow: 0 2px 6px rgba(80, 50, 20, 0.2);
+}
+
+/* ---------- 自由手绘图层 ---------- */
+.stroke-item {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.draw-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 8;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.stage.drawing-active .item {
+  pointer-events: none;
+}
+
+/* 画笔模式提示浮标 */
+.draw-mode-badge {
+  position: absolute;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(255, 250, 242, 0.9);
+  border: 1px solid rgba(229, 143, 107, 0.38);
+  color: #b86441;
+  font-size: 11.5px;
+  font-weight: 600;
+  pointer-events: none;
+  z-index: 9;
+  box-shadow: 0 2px 8px rgba(80, 50, 20, 0.1);
+}
+
+/* ---------- 自由手绘底部工具栏 ---------- */
+.draw-bar {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 14px calc(10px + var(--safe-b));
+  background: rgba(255, 250, 242, 0.97);
+  border-top: 1px solid var(--line);
+}
+
+.draw-bar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.draw-pen-seg {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 13px;
+  background: #f1e5d3;
+  gap: 2px;
+}
+
+.draw-pen-seg button {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #7d6756;
+  transition:
+    background-color 0.18s,
+    color 0.18s,
+    box-shadow 0.18s;
+}
+
+.draw-pen-seg button.on {
+  background: #fffaf2;
+  color: var(--ink);
+  box-shadow: 0 1px 4px rgba(80, 50, 20, 0.12);
+}
+
+.draw-widths {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.draw-width-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid transparent;
+  background: rgba(234, 223, 206, 0.55);
+  transition:
+    border-color 0.18s,
+    background-color 0.18s,
+    transform 0.18s var(--spring);
+}
+
+.draw-width-btn.on {
+  border-color: var(--accent);
+  background: #fffaf2;
+}
+
+.draw-width-btn:active {
+  transform: scale(0.9);
+}
+
+.draw-width-btn i {
+  display: block;
+  border-radius: 50%;
+  background: var(--ink);
+}
+
+.draw-undo-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 15px;
+  background: #fff;
+  border: 1px solid var(--line);
+  color: #7d6756;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.draw-undo-btn:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.draw-colors {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.draw-color-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(74, 56, 44, 0.15);
+  transition:
+    transform 0.18s var(--spring),
+    box-shadow 0.18s;
+}
+
+.draw-color-btn.on {
+  transform: scale(1.1);
+  box-shadow:
+    0 0 0 2px var(--card),
+    0 0 0 4px var(--accent);
+}
+
+.draw-done-btn {
+  height: 32px;
+  padding: 0 16px;
+  border-radius: 16px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 13.5px;
+  font-weight: 600;
+  box-shadow: 0 2px 6px rgba(229, 143, 107, 0.4);
+  transition: transform 0.18s var(--spring);
+}
+
+.draw-done-btn:active {
+  transform: scale(0.93);
+}
+
+/* ---------- 跨日期快捷跳转条 ---------- */
+.cross-date-pill {
+  position: fixed;
+  left: 50%;
+  bottom: calc(82px + var(--safe-b));
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: var(--card);
+  border: 1.5px solid rgba(229, 143, 107, 0.45);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: 0 4px 16px rgba(80, 50, 20, 0.16);
+  z-index: 35;
+  animation: rise-in 0.3s var(--out);
+}
+
+.cross-date-pill em {
+  font-style: normal;
+  color: var(--accent);
+}
