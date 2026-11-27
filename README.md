@@ -36,11 +36,11 @@ npm run preview    # 预览打包结果（Service Worker 只在打包后生效�
 
 - **声明源**：`package.json` 中的 `"version"`（如 `"0.0.1"`）是 `major.minor.patch` 基础版本号的唯一声明处。
 - **统一解析器**：`scripts/version.mjs` 读取 `package.json` 并拼接 `git rev-parse --short=7 HEAD` 短提交号，输出完整版本号 `0.0.1.<short_commit_id>` 与整数 `versionCode`（可执行 `node scripts/version.mjs` 或 `node scripts/version.mjs --json` 查看）。
-- **多端注入**：构建前端时由 `vite.config.ts` 注入到 `src/lib/version.ts`（`APP_VERSION` / `APP_BASE_VERSION` / `APP_COMMIT_ID`）；构建 Android 时由 `android/app/build.gradle` 与 `scripts/build-apk.mjs` 动态解析同一版本号（无 Node 环境时 Gradle 自动回退读取 `package.json` + Git）。
+- **多端注入**：构建前端时由 `vite.config.ts` 注入到 `src/lib/version.ts`（`APP_VERSION` / `APP_BASE_VERSION` / `APP_COMMIT_ID`）；构建 Android 时由 `android/app/build.gradle` 与 `scripts/build-apk.mjs` 统一调用 `node scripts/version.mjs --json` 解析同一版本号（构建期需具备 Node 环境）。
 
 ## 打包 Android APK（Capacitor）
 
-工程根目录通过 `.java-version`（`21`）固定 Java 主版本，并需要 Android SDK（platform 36、build-tools 36）。
+工程根目录通过 `.java-version`（`21`）固定 Java 主版本，最低支持 Android 13（`minSdk 33`），构建需要 Android SDK（platform 36、build-tools 36）与 Node 环境。
 构建前可运行环境自检，自动探测本机工具链：
 
 ```bash
