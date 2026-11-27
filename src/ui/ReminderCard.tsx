@@ -37,7 +37,7 @@ function BellIcon() {
 export function ReminderCard() {
   const [cfg, setCfg] = useState<ReminderConfig>({ enabled: false, hour: 21, minute: 0 })
   const [saving, setSaving] = useState(false)
-  const [webDenied, setWebDenied] = useState(false)
+  const [permDenied, setPermDenied] = useState(false)
 
   useEffect(() => {
     let alive = true
@@ -45,7 +45,7 @@ export function ReminderCard() {
       if (alive) setCfg(loaded)
     })
     if (!isNative && typeof Notification !== 'undefined') {
-      setWebDenied(Notification.permission === 'denied')
+      setPermDenied(Notification.permission === 'denied')
     }
     return () => {
       alive = false
@@ -58,10 +58,15 @@ export function ReminderCard() {
     try {
       const saved = await setReminderConfig(next)
       setCfg(saved)
-      if (!isNative && typeof Notification !== 'undefined') {
-        setWebDenied(Notification.permission === 'denied')
+      if (isNative) {
+        const denied = next.enabled && !saved.enabled
+        setPermDenied(denied)
+        toast(denied ? '未获得通知权限，请在系统设置中开启拾光通知' : feedback)
+      } else {
+        const denied = typeof Notification !== 'undefined' && Notification.permission === 'denied'
+        setPermDenied(denied)
+        toast(next.enabled && denied ? '浏览器已拦截通知权限，请在站点设置中允许' : feedback)
       }
-      toast(feedback)
     } finally {
       setSaving(false)
     }
@@ -134,7 +139,7 @@ export function ReminderCard() {
           borderRadius: 12,
           background: '#fbf3e8',
           border: '1px solid var(--line)',
-          marginBottom: isNative || webDenied ? 10 : 0,
+          marginBottom: isNative || permDenied ? 10 : 0,
         }}
       >
         <label
@@ -195,9 +200,11 @@ export function ReminderCard() {
         </div>
       </div>
 
-      {!isNative && webDenied && (
-        <p className="hint" style={{ marginTop: 0, marginBottom: 0, color: '#b86441' }}>
-          浏览器已拦截通知权限，可在地址栏站点设置中重新允许；安装 Android App 可获得更稳定的离线提醒。
+      {permDenied && (
+        <p className="hint" style={{ marginTop: 0, marginBottom: isNative ? 10 : 0, color: '#b86441' }}>
+          {isNative
+            ? '未获得系统通知权限，请前往「系统设置 → 应用 → 拾光 → 通知」开启后再试。'
+            : '浏览器已拦截通知权限，可在地址栏站点设置中重新允许；安装 Android App 可获得更稳定的离线提醒。'}
         </p>
       )}
 

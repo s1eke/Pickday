@@ -34,6 +34,7 @@ public class WidgetSyncPlugin extends Plugin {
             .putInt(PickdayWidgetProvider.KEY_STREAK, streak)
             .putBoolean(PickdayWidgetProvider.KEY_TODAY_RECORDED, todayRecorded)
             .putString(PickdayWidgetProvider.KEY_TODAY_SNIPPET, snippet)
+            .putString(PickdayWidgetProvider.KEY_TODAY_DATE, PickdayWidgetProvider.todayDateString())
             .putInt(PickdayWidgetProvider.KEY_TOTAL_PAGES, totalPages)
             .apply();
 

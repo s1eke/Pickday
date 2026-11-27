@@ -49,15 +49,16 @@ public class ReminderPlugin extends Plugin {
         int minute = ReminderReceiver.clamp(call.getInt("minute", ReminderReceiver.DEFAULT_MINUTE), 0, 59);
 
         SharedPreferences prefs = context.getSharedPreferences(ReminderReceiver.PREFS_NAME, Context.MODE_PRIVATE);
-        prefs
-            .edit()
-            .putBoolean(ReminderReceiver.KEY_ENABLED, enabled)
-            .putInt(ReminderReceiver.KEY_HOUR, hour)
-            .putInt(ReminderReceiver.KEY_MINUTE, minute)
-            .apply();
 
         if (!enabled) {
+            prefs
+                .edit()
+                .putBoolean(ReminderReceiver.KEY_ENABLED, false)
+                .putInt(ReminderReceiver.KEY_HOUR, hour)
+                .putInt(ReminderReceiver.KEY_MINUTE, minute)
+                .apply();
             ReminderReceiver.cancel(context);
+
             JSObject ret = new JSObject();
             ret.put("enabled", false);
             ret.put("hour", hour);
@@ -66,16 +67,30 @@ public class ReminderPlugin extends Plugin {
             return;
         }
 
-        ReminderReceiver.ensureNotificationChannel(context);
-        ReminderReceiver.scheduleNext(context, hour, minute, false);
-
+        // On Android 13+, defer enabling & scheduling until POST_NOTIFICATIONS is actually granted.
         if (
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             getPermissionState("notifications") != PermissionState.GRANTED
         ) {
+            prefs
+                .edit()
+                .putBoolean(ReminderReceiver.KEY_ENABLED, false)
+                .putInt(ReminderReceiver.KEY_HOUR, hour)
+                .putInt(ReminderReceiver.KEY_MINUTE, minute)
+                .apply();
+            ReminderReceiver.cancel(context);
             requestPermissionForAlias("notifications", call, "notificationsPermissionCallback");
             return;
         }
+
+        prefs
+            .edit()
+            .putBoolean(ReminderReceiver.KEY_ENABLED, true)
+            .putInt(ReminderReceiver.KEY_HOUR, hour)
+            .putInt(ReminderReceiver.KEY_MINUTE, minute)
+            .apply();
+        ReminderReceiver.ensureNotificationChannel(context);
+        ReminderReceiver.scheduleNext(context, hour, minute, false);
 
         JSObject ret = new JSObject();
         ret.put("enabled", true);
@@ -89,22 +104,28 @@ public class ReminderPlugin extends Plugin {
     private void notificationsPermissionCallback(PluginCall call) {
         Context context = getContext();
         SharedPreferences prefs = context.getSharedPreferences(ReminderReceiver.PREFS_NAME, Context.MODE_PRIVATE);
-        boolean enabled = prefs.getBoolean(ReminderReceiver.KEY_ENABLED, false);
-        int hour = ReminderReceiver.clamp(prefs.getInt(ReminderReceiver.KEY_HOUR, ReminderReceiver.DEFAULT_HOUR), 0, 23);
-        int minute = ReminderReceiver.clamp(
-            prefs.getInt(ReminderReceiver.KEY_MINUTE, ReminderReceiver.DEFAULT_MINUTE),
-            0,
-            59
-        );
+        int defaultHour = prefs.getInt(ReminderReceiver.KEY_HOUR, ReminderReceiver.DEFAULT_HOUR);
+        int defaultMinute = prefs.getInt(ReminderReceiver.KEY_MINUTE, ReminderReceiver.DEFAULT_MINUTE);
+        int hour = ReminderReceiver.clamp(call.getInt("hour", defaultHour), 0, 23);
+        int minute = ReminderReceiver.clamp(call.getInt("minute", defaultMinute), 0, 59);
         boolean granted = getPermissionState("notifications") == PermissionState.GRANTED;
 
-        if (enabled) {
+        prefs
+            .edit()
+            .putBoolean(ReminderReceiver.KEY_ENABLED, granted)
+            .putInt(ReminderReceiver.KEY_HOUR, hour)
+            .putInt(ReminderReceiver.KEY_MINUTE, minute)
+            .apply();
+
+        if (granted) {
             ReminderReceiver.ensureNotificationChannel(context);
             ReminderReceiver.scheduleNext(context, hour, minute, false);
+        } else {
+            ReminderReceiver.cancel(context);
         }
 
         JSObject ret = new JSObject();
-        ret.put("enabled", enabled);
+        ret.put("enabled", granted);
         ret.put("hour", hour);
         ret.put("minute", minute);
         ret.put("permissionGranted", granted);

@@ -8,6 +8,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.widget.RemoteViews;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
 
 /**
  * Android home screen widget provider for Pickday (拾光).
@@ -19,12 +22,17 @@ public class PickdayWidgetProvider extends AppWidgetProvider {
     public static final String KEY_STREAK = "streak";
     public static final String KEY_TODAY_RECORDED = "todayRecorded";
     public static final String KEY_TODAY_SNIPPET = "todaySnippet";
+    public static final String KEY_TODAY_DATE = "todayDate";
     public static final String KEY_TOTAL_PAGES = "totalPages";
 
     private static final String ACTION_WIDGET_TODAY = "app.pickday.journal.WIDGET_ACTION_TODAY";
     private static final String ACTION_WIDGET_CAPTURE = "app.pickday.journal.WIDGET_ACTION_CAPTURE";
     private static final int REQUEST_CODE_TODAY = 42001;
     private static final int REQUEST_CODE_CAPTURE = 42002;
+
+    public static String todayDateString() {
+        return new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
+    }
 
     @Override
     public void onUpdate(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
@@ -54,8 +62,10 @@ public class PickdayWidgetProvider extends AppWidgetProvider {
     private static void updateAppWidget(Context context, AppWidgetManager manager, int appWidgetId) {
         SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         int streak = Math.max(0, prefs.getInt(KEY_STREAK, 0));
-        boolean todayRecorded = prefs.getBoolean(KEY_TODAY_RECORDED, false);
-        String rawSnippet = prefs.getString(KEY_TODAY_SNIPPET, "");
+        String savedDate = prefs.getString(KEY_TODAY_DATE, "");
+        boolean isSameDay = todayDateString().equals(savedDate);
+        boolean todayRecorded = isSameDay && prefs.getBoolean(KEY_TODAY_RECORDED, false);
+        String rawSnippet = isSameDay ? prefs.getString(KEY_TODAY_SNIPPET, "") : "";
         String snippet = rawSnippet != null ? rawSnippet.trim() : "";
         int totalPages = Math.max(0, prefs.getInt(KEY_TOTAL_PAGES, 0));
 
