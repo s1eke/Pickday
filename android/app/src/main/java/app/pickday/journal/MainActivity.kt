@@ -2,7 +2,6 @@ package app.pickday.journal
 
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.webkit.MimeTypeMap
@@ -109,26 +108,17 @@ class MainActivity : BridgeActivity() {
         }
     }
 
-    @Suppress("DEPRECATION")
     private fun extractImageUris(intent: Intent, action: String): List<Uri> {
         val result = mutableListOf<Uri>()
         when (action) {
             Intent.ACTION_SEND -> {
-                val single = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
-                } else {
-                    intent.getParcelableExtra(Intent.EXTRA_STREAM)
-                }
+                val single = intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
                 if (single != null) {
                     result.add(single)
                 }
             }
             Intent.ACTION_SEND_MULTIPLE -> {
-                val multiple = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
-                } else {
-                    intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
-                }
+                val multiple = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
                 if (multiple != null) {
                     for (uri in multiple) {
                         if (uri != null && uri !in result) {

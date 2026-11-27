@@ -5,68 +5,49 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 apply plugin: 'com.android.application'
 apply plugin: 'org.jetbrains.kotlin.android'
 
-// Dynamic Version SSOT:
-// Primary: `node ../../scripts/version.mjs --json` via JsonSlurper.
-// Fallback: pure Groovy reading `../../package.json` + `git rev-parse --short=7 HEAD`
-// so Android Studio Gradle sync works even when `node` is not on PATH.
+// Dynamic Version SSOT: strictly resolved via `node ../../scripts/version.mjs --json`.
 def resolveAppVersion = {
     def repoDir = file('../..')
     def versionScript = file('../../scripts/version.mjs')
+    def isWin = System.getProperty('os.name').toLowerCase().contains('win')
+    def nodeCmd = isWin
+        ? ['cmd', '/c', 'node', versionScript.absolutePath, '--json']
+        : ['node', versionScript.absolutePath, '--json']
+
+    Process proc
     try {
-        def isWin = System.getProperty('os.name').toLowerCase().contains('win')
-        def nodeCmd = isWin
-            ? ['cmd', '/c', 'node', versionScript.absolutePath, '--json']
-            : ['node', versionScript.absolutePath, '--json']
-        def proc = new ProcessBuilder(nodeCmd)
+        proc = new ProcessBuilder(nodeCmd)
             .directory(repoDir)
             .redirectErrorStream(false)
             .start()
-        def stdout = proc.inputStream.getText('UTF-8').trim()
-        proc.waitFor()
-        if (proc.exitValue() == 0 && stdout) {
-            def parsed = new JsonSlurper().parseText(stdout)
-            if (parsed?.fullVersion && parsed?.versionCode != null) {
-                return [
-                    versionCode: ((Number) parsed.versionCode).intValue(),
-                    versionName: parsed.fullVersion.toString()
-                ]
-            }
-        }
-    } catch (Exception ignored) {
-        // Fall through to pure-Groovy resolver when node is unavailable
+    } catch (Exception e) {
+        throw new GradleException("Failed to execute '${nodeCmd.join(' ')}' to resolve app version: ${e.message}", e)
     }
 
-    def pkgFile = file('../../package.json')
-    def pkgJson = new JsonSlurper().parseText(pkgFile.getText('UTF-8'))
-    def rawVersion = (pkgJson?.version ?: '0.0.1').toString().trim()
-    def matcher = (rawVersion =~ /^(\d+)\.(\d+)\.(\d+)$/)
-    if (!matcher.matches()) {
-        throw new GradleException("Invalid version '${rawVersion}' in package.json: expected major.minor.patch")
+    def stdout = proc.inputStream.getText('UTF-8').trim()
+    def stderr = proc.errorStream.getText('UTF-8').trim()
+    def exitCode = proc.waitFor()
+    if (exitCode != 0 || !stdout) {
+        throw new GradleException(
+            "Version script '${versionScript.absolutePath}' failed (exit=${exitCode})" +
+                (stderr ? ": ${stderr}" : '')
+        )
     }
-    int major = Integer.parseInt(matcher.group(1))
-    int minor = Integer.parseInt(matcher.group(2))
-    int patch = Integer.parseInt(matcher.group(3))
-    def baseVersion = "${major}.${minor}.${patch}"
-    int computedCode = Math.max(1, major * 1000000 + minor * 1000 + patch)
 
-    def commitId = 'dev'
+    def parsed
     try {
-        def gitProc = new ProcessBuilder(['git', 'rev-parse', '--short=7', 'HEAD'])
-            .directory(repoDir)
-            .redirectErrorStream(false)
-            .start()
-        def sha = gitProc.inputStream.getText('UTF-8').trim()
-        gitProc.waitFor()
-        if (gitProc.exitValue() == 0 && sha) {
-            commitId = sha
-        }
-    } catch (Exception ignored) {
-        commitId = 'dev'
+        parsed = new JsonSlurper().parseText(stdout)
+    } catch (Exception e) {
+        throw new GradleException("Failed to parse JSON output from version script: ${stdout}", e)
+    }
+
+    if (!parsed?.fullVersion || parsed?.versionCode == null) {
+        throw new GradleException("Invalid version payload from version script: ${stdout}")
     }
 
     return [
-        versionCode: computedCode,
-        versionName: "${baseVersion}.${commitId}".toString()
+        versionCode: ((Number) parsed.versionCode).intValue(),
+        versionName: parsed.fullVersion.toString()
     ]
 }
 
@@ -121,7 +102,6 @@ android {
                 storePassword releaseStorePassword
                 keyAlias releaseKeyAlias
                 keyPassword releaseKeyPassword
-                enableV1Signing true
                 enableV2Signing true
                 enableV3Signing true
             }
