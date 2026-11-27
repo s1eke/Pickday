@@ -38,7 +38,13 @@ const FALLBACK_SEG_SPEC: SegModelSpec = {
   std: [0.229, 0.224, 0.225],
 }
 
-export type StickerStyle = 'outline' | 'clean' | 'polaroid'
+export type StickerStyle = 'outline' | 'cream' | 'stamp' | 'clean' | 'polaroid'
+
+export interface MakeStickerOptions {
+  maxSide?: number
+  polaroidDate?: string
+  polaroidCaption?: string
+}
 
 export interface Box {
   x: number
@@ -580,23 +586,68 @@ function fit(src: HTMLCanvasElement, maxSide: number): HTMLCanvasElement {
   return c
 }
 
-/** 生成贴纸图：outline=精确 2D EDT SDF 手账风光滑白边，clean=无边，polaroid=拍立得相框 */
+const POLAROID_FONT =
+  '"LXGW WenKai Screen","LXGW WenKai","Kaiti SC","STKaiti","KaiTi","Yuanti SC","PingFang SC","Noto Sans SC",system-ui,sans-serif'
+
+function tintBorderRgba(rgba: Uint8ClampedArray, r: number, g: number, b: number): Uint8ClampedArray {
+  const out = new Uint8ClampedArray(rgba.length)
+  for (let i = 0; i < rgba.length; i += 4) {
+    const a = rgba[i + 3]
+    if (a > 0) {
+      out[i] = r
+      out[i + 1] = g
+      out[i + 2] = b
+      out[i + 3] = a
+    }
+  }
+  return out
+}
+
+function rgbaToCanvas(rgba: Uint8ClampedArray, w: number, h: number): HTMLCanvasElement {
+  const c = makeCanvas(w, h)
+  const ctx = c.getContext('2d')!
+  const imgData = ctx.createImageData(w, h)
+  imgData.data.set(rgba)
+  ctx.putImageData(imgData, 0, 0)
+  return c
+}
+
+/**
+ * 生成贴纸图：
+ * - outline: 精确 2D EDT SDF 手账风光滑白边
+ * - cream: 复古奶油黄底边 (#fff3d6) + 细暖棕外描边 (#d8c09c)
+ * - stamp: 邮票齿孔边 + 暖白相纸底 + 精致双层内框
+ * - clean: 无边抠图
+ * - polaroid: 拍立得相框（支持底部手写体日期与短标题水印）
+ */
 export function makeSticker(
   photo: HTMLCanvasElement,
   res: CutoutResult,
   style: StickerStyle,
-  maxSide = 800,
+  optsOrMaxSide?: number | MakeStickerOptions,
 ): HTMLCanvasElement {
-  if (style === 'polaroid' || !res.ok) return makePolaroid(photo, res, maxSide)
+  const opts: MakeStickerOptions =
+    typeof optsOrMaxSide === 'number' ? { maxSide: optsOrMaxSide } : (optsOrMaxSide ?? {})
+  const maxSide = opts.maxSide ?? 800
+
+  if (style === 'polaroid' || (!res.ok && style !== 'stamp')) {
+    return makePolaroid(photo, res, maxSide, opts)
+  }
+  if (style === 'stamp') {
+    return makeStamp(photo, res, maxSide)
+  }
+
   const cut = fit(res.cut, maxSide)
   if (style === 'clean') return cut
 
   const r = Math.max(5, Math.round(Math.max(cut.width, cut.height) * 0.024))
-  const pad = r + 3
+  const isCream = style === 'cream'
+  const hairline = isCream ? Math.max(1.5, Math.min(2.6, r * 0.18)) : 0
+  const pad = r + Math.ceil(hairline) + 3
   const w = cut.width + pad * 2
   const h = cut.height + pad * 2
 
-  // 提取 cut 的 Alpha 通道放入带外扩画布，用精确 O(N) 2D EDT SDF 渲染完美光滑模切白边
+  // 提取 cut 的 Alpha 通道放入带外扩画布，用精确 O(N) 2D EDT SDF 渲染完美光滑模切边
   const cctx = cut.getContext('2d', { willReadFrequently: true })!
   const cutData = cctx.getImageData(0, 0, cut.width, cut.height).data
   const paddedAlpha = new Uint8Array(w * h)
@@ -608,9 +659,20 @@ export function makeSticker(
     }
   }
 
-  const borderRgba = renderEdtStickerBorder(paddedAlpha, w, h, r, true)
   const out = makeCanvas(w, h)
   const ctx = out.getContext('2d')!
+
+  if (isCream) {
+    // 复古奶油贴纸：外圈细暖棕描边 (#d8c09c) + 内层奶油黄模切边 (#fff3d6)
+    const outerRgba = tintBorderRgba(renderEdtStickerBorder(paddedAlpha, w, h, r + hairline, true), 216, 192, 156)
+    const innerRgba = tintBorderRgba(renderEdtStickerBorder(paddedAlpha, w, h, r, true), 255, 243, 214)
+    ctx.drawImage(rgbaToCanvas(outerRgba, w, h), 0, 0)
+    ctx.drawImage(rgbaToCanvas(innerRgba, w, h), 0, 0)
+    ctx.drawImage(cut, pad, pad)
+    return out
+  }
+
+  const borderRgba = renderEdtStickerBorder(paddedAlpha, w, h, r, true)
   const imgData = ctx.createImageData(w, h)
   imgData.data.set(borderRgba)
   ctx.putImageData(imgData, 0, 0)
@@ -618,7 +680,163 @@ export function makeSticker(
   return out
 }
 
-function makePolaroid(photo: HTMLCanvasElement, res: CutoutResult, maxSide: number): HTMLCanvasElement {
+/** 邮票贴纸：暖白纸底 + 四边均匀半圆形齿孔 + 精致内框线 + 主体装裱 */
+function makeStamp(photo: HTMLCanvasElement, res: CutoutResult, maxSide: number): HTMLCanvasElement {
+  const srcW = res.ok ? res.cut.width : res.box.w
+  const srcH = res.ok ? res.cut.height : res.box.h
+  const aspect = Math.max(0.76, Math.min(1.3, srcW / Math.max(1, srcH)))
+
+  const targetLong = Math.round(Math.min(maxSide * 0.88, Math.max(320, Math.max(srcW, srcH) * 1.18)))
+  const outW = aspect >= 1 ? targetLong : Math.round(targetLong * aspect)
+  const outH = aspect >= 1 ? Math.round(targetLong / aspect) : targetLong
+
+  const minSide = Math.min(outW, outH)
+  const pr = Math.max(5, Math.round(minSide * 0.025)) // 齿孔半径
+  const margin = Math.round(pr * 2.35) // 纸边留白（避开齿孔并留出邮票白框）
+  const innerX = margin
+  const innerY = margin
+  const innerW = Math.max(24, outW - margin * 2)
+  const innerH = Math.max(24, outH - margin * 2)
+
+  const out = makeCanvas(outW, outH)
+  const ctx = out.getContext('2d')!
+
+  // 1. 暖白纸底
+  ctx.fillStyle = '#fffcf5'
+  ctx.fillRect(0, 0, outW, outH)
+
+  // 2. 柔和内底衬纸（让浅色主体在邮票框里也有层次）
+  ctx.fillStyle = '#f6ecdc'
+  ctx.fillRect(innerX, innerY, innerW, innerH)
+
+  // 3. 主体绘制到内框中
+  ctx.save()
+  ctx.beginPath()
+  ctx.rect(innerX, innerY, innerW, innerH)
+  ctx.clip()
+  ctx.imageSmoothingQuality = 'high'
+
+  if (res.ok) {
+    const cut = fit(res.cut, maxSide)
+    const padIn = Math.round(Math.min(innerW, innerH) * 0.075)
+    const availW = Math.max(8, innerW - padIn * 2)
+    const availH = Math.max(8, innerH - padIn * 2)
+    const scale = Math.min(availW / cut.width, availH / cut.height)
+    const dw = Math.max(1, cut.width * scale)
+    const dh = Math.max(1, cut.height * scale)
+    const dx = innerX + (innerW - dw) / 2
+    const dy = innerY + (innerH - dh) / 2
+
+    ctx.shadowColor = 'rgba(74, 56, 44, 0.14)'
+    ctx.shadowBlur = Math.max(4, minSide * 0.015)
+    ctx.shadowOffsetY = Math.max(1, minSide * 0.005)
+    ctx.drawImage(cut, dx, dy, dw, dh)
+    ctx.shadowColor = 'transparent'
+  } else {
+    const side = Math.min(photo.width, photo.height)
+    const cx = res.box.x + res.box.w / 2
+    const cy = res.box.y + res.box.h / 2
+    const cropRatio = innerW / innerH
+    let sw = side
+    let sh = side
+    if (cropRatio > 1) sh = Math.min(photo.height, sw / cropRatio)
+    else sw = Math.min(photo.width, sh * cropRatio)
+    const sx = Math.min(Math.max(cx - sw / 2, 0), photo.width - sw)
+    const sy = Math.min(Math.max(cy - sh / 2, 0), photo.height - sh)
+    ctx.drawImage(photo, sx, sy, sw, sh, innerX, innerY, innerW, innerH)
+  }
+  ctx.restore()
+
+  // 4. 精致双层邮票内框线
+  const outerLine = Math.max(1.1, minSide * 0.003)
+  ctx.strokeStyle = 'rgba(148, 118, 88, 0.52)'
+  ctx.lineWidth = outerLine
+  ctx.strokeRect(innerX + 0.5, innerY + 0.5, innerW - 1, innerH - 1)
+
+  const inset2 = Math.max(3, Math.round(minSide * 0.009))
+  ctx.strokeStyle = 'rgba(148, 118, 88, 0.24)'
+  ctx.lineWidth = 1
+  ctx.strokeRect(innerX + inset2 + 0.5, innerY + inset2 + 0.5, innerW - inset2 * 2 - 1, innerH - inset2 * 2 - 1)
+
+  // 5. 四边均匀半圆形邮票齿孔（对称排布，角点干净）
+  const cornerClear = pr * 1.45
+  const calcCenters = (len: number): number[] => {
+    const span = Math.max(0, len - cornerClear * 2)
+    const stepTarget = pr * 3.1
+    const count = Math.max(3, Math.round(span / stepTarget) + 1)
+    if (count <= 1) return [len / 2]
+    const step = span / (count - 1)
+    const pts: number[] = []
+    for (let i = 0; i < count; i++) pts.push(cornerClear + i * step)
+    return pts
+  }
+
+  const xs = calcCenters(outW)
+  const ys = calcCenters(outH)
+
+  // 齿孔边缘极淡暖棕阴影线，浅底纸张上也清晰可见
+  ctx.save()
+  ctx.strokeStyle = 'rgba(128, 96, 66, 0.24)'
+  ctx.lineWidth = Math.max(1.2, minSide * 0.003)
+  ctx.strokeRect(0.6, 0.6, outW - 1.2, outH - 1.2)
+  for (const x of xs) {
+    ctx.beginPath()
+    ctx.arc(x, 0, pr + 0.6, 0, Math.PI)
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.arc(x, outH, pr + 0.6, Math.PI, Math.PI * 2)
+    ctx.stroke()
+  }
+  for (const y of ys) {
+    ctx.beginPath()
+    ctx.arc(0, y, pr + 0.6, -Math.PI / 2, Math.PI / 2)
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.arc(outW, y, pr + 0.6, Math.PI / 2, Math.PI * 1.5)
+    ctx.stroke()
+  }
+  ctx.restore()
+
+  // 打孔挖空
+  ctx.save()
+  ctx.globalCompositeOperation = 'destination-out'
+  ctx.fillStyle = '#000'
+  for (const x of xs) {
+    ctx.beginPath()
+    ctx.arc(x, 0, pr, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.beginPath()
+    ctx.arc(x, outH, pr, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  for (const y of ys) {
+    ctx.beginPath()
+    ctx.arc(0, y, pr, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.beginPath()
+    ctx.arc(outW, y, pr, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  ctx.restore()
+
+  return out
+}
+
+function fitTextEllipsis(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
+  if (ctx.measureText(text).width <= maxWidth) return text
+  let out = text
+  while (out.length > 1 && ctx.measureText(out + '…').width > maxWidth) {
+    out = out.slice(0, -1)
+  }
+  return out + '…'
+}
+
+function makePolaroid(
+  photo: HTMLCanvasElement,
+  res: CutoutResult,
+  maxSide: number,
+  opts?: MakeStickerOptions,
+): HTMLCanvasElement {
   const side = Math.min(photo.width, photo.height, res.ok ? Math.max(res.box.w, res.box.h) * 1.25 : Infinity)
   const cx = res.box.x + res.box.w / 2
   const cy = res.box.y + res.box.h / 2
@@ -627,13 +845,62 @@ function makePolaroid(photo: HTMLCanvasElement, res: CutoutResult, maxSide: numb
 
   const inner = Math.round(Math.min(side, maxSide * 0.8))
   const m = Math.round(inner * 0.06)
-  const bottom = Math.round(inner * 0.2)
+  const bottom = Math.round(inner * 0.22)
   const out = makeCanvas(inner + m * 2, inner + m + bottom)
   const ctx = out.getContext('2d')!
   ctx.fillStyle = '#fffefb'
   ctx.fillRect(0, 0, out.width, out.height)
   ctx.imageSmoothingQuality = 'high'
   ctx.drawImage(photo, sx, sy, side, side, m, m, inner, inner)
+
+  // 相片内沿细暖框
+  ctx.strokeStyle = 'rgba(90, 60, 30, 0.09)'
+  ctx.lineWidth = 1
+  ctx.strokeRect(m + 0.5, m + 0.5, inner - 1, inner - 1)
+
+  // 底部手写风日期与短标题水印
+  const dateText = opts?.polaroidDate?.trim() ?? ''
+  const captionText = opts?.polaroidCaption?.trim() ?? ''
+  if (dateText || captionText) {
+    const bandCenterY = m + inner + bottom * 0.52
+    const padX = Math.round(inner * 0.015)
+    ctx.save()
+    ctx.textBaseline = 'middle'
+
+    if (captionText && dateText) {
+      const dateSize = Math.max(11, Math.round(inner * 0.044))
+      ctx.font = `500 ${dateSize}px ${POLAROID_FONT}`
+      const dateW = ctx.measureText(dateText).width
+
+      const capSize = Math.max(12, Math.round(inner * 0.052))
+      ctx.font = `600 ${capSize}px ${POLAROID_FONT}`
+      const maxCapW = Math.max(40, inner - dateW - padX * 2 - Math.round(inner * 0.06))
+      const fittedCap = fitTextEllipsis(ctx, captionText, maxCapW)
+
+      ctx.fillStyle = '#6b5748'
+      ctx.textAlign = 'left'
+      ctx.fillText(fittedCap, m + padX, bandCenterY)
+
+      ctx.font = `500 ${dateSize}px ${POLAROID_FONT}`
+      ctx.fillStyle = 'rgba(107, 87, 72, 0.78)'
+      ctx.textAlign = 'right'
+      ctx.fillText(dateText, m + inner - padX, bandCenterY + 0.5)
+    } else if (dateText) {
+      const dateSize = Math.max(12, Math.round(inner * 0.048))
+      ctx.font = `500 ${dateSize}px ${POLAROID_FONT}`
+      ctx.fillStyle = 'rgba(107, 87, 72, 0.84)'
+      ctx.textAlign = 'right'
+      ctx.fillText(dateText, m + inner - padX, bandCenterY)
+    } else if (captionText) {
+      const capSize = Math.max(12, Math.round(inner * 0.054))
+      ctx.font = `600 ${capSize}px ${POLAROID_FONT}`
+      ctx.fillStyle = '#6b5748'
+      ctx.textAlign = 'center'
+      ctx.fillText(fitTextEllipsis(ctx, captionText, inner - padX * 2), out.width / 2, bandCenterY)
+    }
+    ctx.restore()
+  }
+
   ctx.strokeStyle = 'rgba(90,60,30,.14)'
   ctx.lineWidth = 1
   ctx.strokeRect(0.5, 0.5, out.width - 1, out.height - 1)

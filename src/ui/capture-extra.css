@@ -78,3 +78,143 @@
     font-size: 12px;
   }
 }
+
+/* ---------- 5 款贴纸样式分段条（窄屏防溢出） ---------- */
+.capture .seg.capture-style-seg {
+  gap: 2px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.capture .seg.capture-style-seg::-webkit-scrollbar {
+  display: none;
+}
+
+.capture .seg.capture-style-seg button {
+  flex: 1 0 auto;
+  min-width: 56px;
+  padding: 0 8px;
+  font-size: 12.8px;
+  white-space: nowrap;
+}
+
+/* ---------- 拍立得日期印记开关 ---------- */
+.capture-polaroid-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+
+.capture-mark-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 14px;
+  background: rgba(255, 250, 242, 0.92);
+  border: 1px solid var(--line);
+  font-size: 12px;
+  font-weight: 600;
+  color: #7d6756;
+  transition:
+    background-color 0.18s,
+    border-color 0.18s,
+    color 0.18s,
+    transform 0.16s var(--spring);
+}
+
+.capture-mark-pill:active {
+  transform: scale(0.95);
+}
+
+.capture-mark-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #d5c3ae;
+  transition: background-color 0.18s, box-shadow 0.18s;
+}
+
+.capture-mark-pill.on {
+  background: rgba(229, 143, 107, 0.12);
+  border-color: rgba(229, 143, 107, 0.4);
+  color: #a65736;
+}
+
+.capture-mark-pill.on .capture-mark-dot {
+  background: var(--accent);
+  box-shadow: 0 0 0 2px rgba(229, 143, 107, 0.22);
+}
+
+.capture-mark-val {
+  font-style: normal;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+
+/* ---------- 评语人设切换胶囊 ---------- */
+.capture .section-title.capture-comment-head {
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.capture-comment-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.capture-persona-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: nowrap;
+}
+
+.capture-persona-pill {
+  height: 23px;
+  padding: 0 8px;
+  border-radius: 12px;
+  background: #f3e8d8;
+  border: 1px solid rgba(220, 203, 181, 0.85);
+  color: #7c6553;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  transition:
+    background-color 0.18s,
+    border-color 0.18s,
+    color 0.18s,
+    transform 0.16s var(--spring);
+}
+
+.capture-persona-pill:active {
+  transform: scale(0.92);
+}
+
+.capture-persona-pill.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  box-shadow: 0 1px 4px rgba(229, 143, 107, 0.32);
+}
+
+@media (max-width: 380px) {
+  .capture .seg.capture-style-seg button {
+    min-width: 50px;
+    padding: 0 6px;
+    font-size: 12px;
+  }
+
+  .capture-persona-pill {
+    padding: 0 6.5px;
+    font-size: 11px;
+  }
+}
