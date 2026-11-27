@@ -208,13 +208,21 @@ export async function renderPage(page: Page, pxScale = 3): Promise<HTMLCanvasEle
   drawPaper(ctx, page)
   await drawHeader(ctx, page)
 
+  // 先绘制置底涂鸦（layer === 'back'），再按原顺序绘制贴纸、文字和其余涂鸦
   for (const it of page.items) {
-    if (it.kind === 'tip') {
-      drawTip(ctx, it, pxScale)
+    if (it.kind === 'stroke' && it.layer === 'back') {
+      drawStroke(ctx, it)
+    }
+  }
+
+  for (const it of page.items) {
+    if (it.kind === 'stroke') {
+      if (it.layer === 'back') continue
+      drawStroke(ctx, it)
       continue
     }
-    if (it.kind === 'stroke') {
-      drawStroke(ctx, it)
+    if (it.kind === 'tip') {
+      drawTip(ctx, it, pxScale)
       continue
     }
     const img = await imageElement(it.imgId)

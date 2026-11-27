@@ -14,6 +14,8 @@ interface BaseItem {
   /** 旋转角度（度） */
   rot: number
   scale: number
+  /** 是否锁定（锁定后可选中解锁或查看，不可拖动、缩放、旋转或删除） */
+  locked?: boolean
 }
 
 export interface StickerItem extends BaseItem {
@@ -48,6 +50,8 @@ export interface StrokeItem extends BaseItem {
   color: string
   width: number
   pen: 'pen' | 'highlighter'
+  /** 涂鸦层级：back 置于贴纸与文字下方，front（默认）置于贴纸与文字上方 */
+  layer?: 'back' | 'front'
 }
 
 export type Item = StickerItem | TipItem | StrokeItem
