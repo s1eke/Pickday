@@ -37,8 +37,6 @@ export interface LetterboxSpec {
   padY: number
 }
 
-export type NormMode = 'imagenet' | 'u2net'
-
 export interface EdtResult {
   /** 每个像素到最近种子像素的欧氏距离平方（无种子时为 Infinity） */
   distSq: Float32Array
@@ -244,64 +242,32 @@ export function letterboxCropRgba(
 }
 
 /**
- * 将 w x h RGBA 转为 [1, 3, h, w] NCHW Float32Array。
- * 支持两种调用方式：
- * - 新契约：rgbaToNchwTensor(rgba, w, h, mean?, std?)
- * - 兼容旧版：rgbaToNchwTensor(rgba, size, mode?, mean?, std?)
+ * 将 width x height RGBA 转为 [1, 3, height, width] NCHW Float32Array。
  */
 export function rgbaToNchwTensor(
   rgba: Uint8ClampedArray | Uint8Array,
-  w: number,
-  h: number,
-  mean?: readonly [number, number, number],
-  std?: readonly [number, number, number],
-): Float32Array
-export function rgbaToNchwTensor(
-  rgba: Uint8ClampedArray | Uint8Array,
-  size: number,
-  mode?: NormMode,
-  mean?: readonly [number, number, number],
-  std?: readonly [number, number, number],
-): Float32Array
-export function rgbaToNchwTensor(
-  rgba: Uint8ClampedArray | Uint8Array,
-  wOrSize: number,
-  hOrMode?: number | NormMode,
-  mean?: readonly [number, number, number],
-  std?: readonly [number, number, number],
+  width: number,
+  height: number,
+  mean: readonly [number, number, number] = DEFAULT_MEAN,
+  std: readonly [number, number, number] = DEFAULT_STD,
 ): Float32Array {
-  const isWH = typeof hOrMode === 'number'
-  const w = Math.max(1, Math.round(wOrSize))
-  const h = isWH ? Math.max(1, Math.round(hOrMode)) : w
-  const mode: NormMode = isWH ? 'imagenet' : (hOrMode ?? 'imagenet')
-  const m = mean ?? DEFAULT_MEAN
-  const s = std ?? DEFAULT_STD
-
+  const w = Math.max(1, Math.round(width))
+  const h = Math.max(1, Math.round(height))
   const n = w * h
-  let div = 255
-  if (mode === 'u2net') {
-    let mx = 160
-    for (let i = 0; i < n * 4; i += 4) {
-      if (rgba[i] > mx) mx = rgba[i]
-      if (rgba[i + 1] > mx) mx = rgba[i + 1]
-      if (rgba[i + 2] > mx) mx = rgba[i + 2]
-    }
-    div = mx
-  }
-  const invDiv = 1 / div
-  const invStd0 = Math.abs(s[0]) > 1e-8 ? 1 / s[0] : 1
-  const invStd1 = Math.abs(s[1]) > 1e-8 ? 1 / s[1] : 1
-  const invStd2 = Math.abs(s[2]) > 1e-8 ? 1 / s[2] : 1
-  const m0 = m[0]
-  const m1 = m[1]
-  const m2 = m[2]
+  const inv255 = 1 / 255
+  const invStd0 = Math.abs(std[0]) > 1e-8 ? 1 / std[0] : 1
+  const invStd1 = Math.abs(std[1]) > 1e-8 ? 1 / std[1] : 1
+  const invStd2 = Math.abs(std[2]) > 1e-8 ? 1 / std[2] : 1
+  const m0 = mean[0]
+  const m1 = mean[1]
+  const m2 = mean[2]
 
   const out = new Float32Array(n * 3)
   for (let i = 0; i < n; i++) {
     const p = i * 4
-    out[i] = (rgba[p] * invDiv - m0) * invStd0
-    out[n + i] = (rgba[p + 1] * invDiv - m1) * invStd1
-    out[2 * n + i] = (rgba[p + 2] * invDiv - m2) * invStd2
+    out[i] = (rgba[p] * inv255 - m0) * invStd0
+    out[n + i] = (rgba[p + 1] * inv255 - m1) * invStd1
+    out[2 * n + i] = (rgba[p + 2] * inv255 - m2) * invStd2
   }
   return out
 }
@@ -1367,28 +1333,6 @@ function guidedFilterRgbCore(
     out[i] = q <= 0 ? 0 : q >= 1 ? 1 : q
   }
   return out
-}
-
-/**
- * O(N) 3x3 协方差全彩引导滤波（向后兼容导出 + 支持可选 trimap 钳位）
- */
-export function guidedFilterRgb(
-  guideRgba: Uint8ClampedArray | Uint8Array,
-  alpha: Float32Array,
-  w: number,
-  h: number,
-  radius = 6,
-  eps = 1e-3,
-  trimap?: Uint8Array,
-): Float32Array {
-  const raw = guidedFilterRgbCore(guideRgba, alpha, w, h, radius, eps, trimap)
-  if (trimap) return raw
-  const n = raw.length
-  for (let i = 0; i < n; i++) {
-    const q = (raw[i] - 0.025) / 0.95
-    raw[i] = q <= 0 ? 0 : q >= 1 ? 1 : q
-  }
-  return raw
 }
 
 function resizeFloatMaskSimple(src: Float32Array, srcW: number, srcH: number, dstW: number, dstH: number): Float32Array {

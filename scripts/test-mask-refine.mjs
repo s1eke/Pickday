@@ -87,18 +87,19 @@ function makeSyntheticScene(w, h) {
 
 console.log('=== Pickday mask-refine.ts Verification & Benchmark ===\n')
 
-// 1. rgbaToNchwTensor overloads
+// 1. rgbaToNchwTensor normalization
 {
   const rgba = new Uint8ClampedArray([255, 128, 0, 255, 0, 255, 128, 255])
   const tIsnet = rgbaToNchwTensor(rgba, 2, 1, [0.5, 0.5, 0.5], [1, 1, 1])
   assert.equal(tIsnet.length, 6)
   assert.ok(Math.abs(tIsnet[0] - 0.5) < 1e-4, 'IS-Net R=255 -> 0.5')
   assert.ok(Math.abs(tIsnet[1] - -0.5) < 1e-4, 'IS-Net R=0 -> -0.5')
-  const tLegacy = rgbaToNchwTensor(new Uint8ClampedArray(16).fill(255), 2, 'imagenet')
-  assert.equal(tLegacy.length, 12)
+  const tDefault = rgbaToNchwTensor(new Uint8ClampedArray(16).fill(255), 2, 2)
+  assert.equal(tDefault.length, 12)
+  assert.ok(Math.abs(tDefault[0] - (1 - 0.485) / 0.229) < 1e-4, 'Default ImageNet mean/std normalization')
   assertNoNaN(tIsnet, 'rgbaToNchwTensor(isnet)')
-  assertNoNaN(tLegacy, 'rgbaToNchwTensor(legacy)')
-  console.log('[PASS] 1. rgbaToNchwTensor (IS-Net mean/std + legacy overloads)')
+  assertNoNaN(tDefault, 'rgbaToNchwTensor(default)')
+  console.log('[PASS] 1. rgbaToNchwTensor (custom mean/std + default normalization)')
 }
 
 // 2. Exact 2D EDT verification vs brute-force

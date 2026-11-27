@@ -10,14 +10,12 @@ import {
   type SegModelMode,
   type SegModelSpec,
 } from './hd-model'
-import type { NormMode } from './mask-refine'
 
 export type { SegModelMode, SegModelSpec }
 export { HD_SEG_SPEC, STANDARD_SEG_SPEC }
 
 export const SEG_MODEL_FILE = 'seg-model.onnx'
 export const SEG_INPUT_SIZE = STANDARD_SEG_SPEC.inputSize
-export const SEG_NORM_MODE: NormMode = 'imagenet'
 
 export type SegProvider = 'wasm'
 

@@ -8,6 +8,7 @@ import {
   getEligibleBodyTemplates,
   inferThingFromCustomName,
   rerollComment,
+  resolveThing,
   setCommentPersona,
   type CommentPersona,
 } from '../src/ai/comment'
@@ -236,6 +237,29 @@ describe('inferThingFromCustomName & zh-dict & library memory', () => {
       { thing: { name: '拉面', category: 'food' }, prob: 0.04 },
     ])
     expect(noise.thing).toBeNull()
+  })
+
+  it('resolves open-vocab scored concepts via resolveThing with automatic trait inference', () => {
+    expect(resolveThing(null)).toEqual({ thing: null, candidates: [] })
+    expect(resolveThing([])).toEqual({ thing: null, candidates: [] })
+
+    const res = resolveThing([
+      { name: '生椰拿铁', category: 'coffee', prob: 0.42 },
+      { name: '冰美式', category: 'coffee', prob: 0.14 },
+      { name: '咖啡杯', category: 'coffee', prob: 0.05 },
+      { name: '牛角包', category: 'food', prob: 0.04 },
+    ])
+    expect(res.thing?.name).toBe('生椰拿铁')
+    expect(res.thing?.category).toBe('coffee')
+    expect(res.thing?.traits?.drinkable).toBe(true)
+    expect(res.candidates.map((c) => c.name)).toContain('冰美式')
+
+    // Below threshold noise returns null thing
+    const low = resolveThing([
+      { name: '橘猫', category: 'cat', prob: 0.03 },
+      { name: '拉面', category: 'food', prob: 0.02 },
+    ])
+    expect(low.thing).toBeNull()
   })
 })
 

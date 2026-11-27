@@ -1,8 +1,8 @@
 // 主体聚焦多视角取景 + 柔和背景虚化降噪 + 零样本中文词表与个人贴纸视觉记忆融合
 import { classify } from './client'
-import type { ScoredConcept, VisionClassifyOutput } from './cls-engine'
-import { aggregateTopConcepts, resolveThing } from './comment'
-import type { Recognition, VibeKey, VocabConcept } from './comment'
+import type { VisionClassifyOutput } from './cls-engine'
+import { resolveThing } from './comment'
+import type { Recognition, VibeKey } from './comment'
 import { encodeEmbedding, matchMemory } from './memory'
 import type { MemoryEntry } from './memory'
 import { inferTraits } from './taxonomy'
@@ -432,42 +432,14 @@ export function prepareRecognitionViews(
 }
 
 function resolveZeroShotFromOutput(
-  output: VisionClassifyOutput | Float32Array | null,
-  fallbackConcepts?: readonly VocabConcept[],
+  output: VisionClassifyOutput | null,
 ): Recognition & { embedVec?: Float32Array; vibeScores?: Partial<Record<VibeKey, number>> } {
   if (!output) return { thing: null, candidates: [] }
 
-  if (output instanceof Float32Array) {
-    return resolveThing(output, fallbackConcepts)
-  }
-
-  if (output.kind === 'open-vocab' && output.topConcepts.length > 0) {
-    const entries = output.topConcepts.map((c: ScoredConcept) => ({
-      thing: {
-        name: c.name,
-        category: c.category,
-        traits: c.traits ?? inferTraits(c.name, c.category),
-      },
-      prob: c.prob,
-    }))
-    const agg = aggregateTopConcepts(entries, {
-      minConceptProb: 0.0015,
-      candidateThreshold: 0.026,
-      catThreshold: 0.15,
-      nameThreshold: 0.07,
-    })
-    return {
-      ...agg,
-      vibe: output.vibe,
-      embedVec: output.embed,
-      vibeScores: output.vibeScores,
-    }
-  }
-
-  const agg = resolveThing(output.probs, fallbackConcepts)
+  const agg = resolveThing(output.topConcepts)
   return {
     ...agg,
-    vibe: output.vibe ?? null,
+    vibe: output.vibe,
     embedVec: output.embed.length > 0 ? output.embed : undefined,
     vibeScores: output.vibeScores,
   }
@@ -479,13 +451,12 @@ function resolveZeroShotFromOutput(
  * - 0.79 <= 相似度 < 0.87：插入候选芯片最前方供一键点选
  */
 export function fuseRecognition(
-  rawOutput: VisionClassifyOutput | Float32Array | null,
+  rawOutput: VisionClassifyOutput | null,
   options: {
     library?: readonly MemoryEntry[]
-    concepts?: readonly VocabConcept[]
   } = {},
 ): RecognizeSubjectResult {
-  const zeroShot = resolveZeroShotFromOutput(rawOutput, options.concepts)
+  const zeroShot = resolveZeroShotFromOutput(rawOutput)
   const embedVec = zeroShot.embedVec
   const embed = embedVec && embedVec.length > 0 ? encodeEmbedding(embedVec) : undefined
 
@@ -564,7 +535,7 @@ export interface RecognizeOptions {
     size: number,
     count: number,
     weights: number[],
-  ) => Promise<VisionClassifyOutput | Float32Array>
+  ) => Promise<VisionClassifyOutput>
 }
 
 function isSubjectFocusInput(v: SubjectFocusInput | CropBox): v is SubjectFocusInput {
@@ -594,7 +565,4 @@ export async function recognizeSubject(
   const rawOut = await runner(views.data, views.size, views.count, views.weights)
   return fuseRecognition(rawOut, { library: options.library })
 }
-
-/** 兼容命名导出（可直接传入 DetailedCutoutResult 或 Box） */
-export const recognize = recognizeSubject
 

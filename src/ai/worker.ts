@@ -44,9 +44,7 @@ async function handle(req: Req): Promise<{ result?: unknown; transfer?: Transfer
     }
     case 'classify': {
       const out = await classifyViews(req.data, req.size, req.count, req.weights)
-      const transfer: Transferable[] = []
-      if (out.probs.byteLength > 0) transfer.push(out.probs.buffer)
-      if (out.embed.byteLength > 0 && out.embed.buffer !== out.probs.buffer) transfer.push(out.embed.buffer)
+      const transfer: Transferable[] = out.embed.byteLength > 0 ? [out.embed.buffer] : []
       return { result: out, transfer }
     }
   }

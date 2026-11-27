@@ -44,11 +44,8 @@ export interface ScoredConcept {
 }
 
 export interface VisionClassifyOutput {
-  kind: 'open-vocab' | 'legacy-imagenet'
   /** 概率最高的前 K 个中文概念（主线程无需二次拉取词表即可直接聚合与展示） */
   topConcepts: ScoredConcept[]
-  /** 全量概念校准概率向量（兼容直接喂给 resolveThing） */
-  probs: Float32Array
   /** 多视角融合后的主体 L2 归一化图像特征向量（供 memory.ts 编码存储与 k-NN 检索） */
   embed: Float32Array
   /** 顺带零成本识别出的视觉画面氛围 */
@@ -350,9 +347,7 @@ export function matchOpenVocab(
   }
 
   return {
-    kind: 'open-vocab',
     topConcepts,
-    probs,
     vibe,
     vibeScores,
     maxSim,

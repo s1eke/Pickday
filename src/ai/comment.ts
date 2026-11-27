@@ -1,5 +1,5 @@
 // 评语与识别决策引擎：校准 Top-3 类别聚合 + 语义槽位防翻车 + 天气/心情/视觉氛围感知 + 最近评语去重
-import { CATEGORY_NAME, inferTraits, thingOf } from './taxonomy'
+import { CATEGORY_NAME, inferTraits } from './taxonomy'
 import type { Category, Thing, ThingTraits } from './taxonomy'
 import { ensureThingTraits, inferThingFromCustomName } from './zh-dict'
 
@@ -64,6 +64,10 @@ export interface VocabConcept {
   name: string
   category: Category
   traits?: ThingTraits
+}
+
+export interface ScoredVocabConcept extends VocabConcept {
+  prob: number
 }
 
 export interface Recognition {
@@ -569,7 +573,7 @@ export function aggregateTopConcepts(
   const catThreshold = opts.catThreshold ?? 0.24
   const nameThreshold = opts.nameThreshold ?? 0.14
 
-  // 1. 同名概念合并（仅聚合前 2 个同义子项，避免 ImageNet 多序号虚胖）
+  // 1. 同名概念合并（衰减聚合前 3 个同义子项，避免重复词条虚胖）
   const byKey = new Map<string, { thing: Thing; probs: number[] }>()
   for (const { thing, prob } of entries) {
     if (prob < minConceptProb) continue
@@ -647,44 +651,24 @@ export function aggregateTopConcepts(
 }
 
 /**
- * 从模型输出向量挑出靠谱识别结果：
- * - 若传入开放词表 concepts，按词表概念聚合 Top-3
- * - 若未传 concepts 且长度为 1000，兼容旧 ImageNet-1k 概率向量并同样执行 Top-3 去偏聚合
+ * 从开放词表打分概念列表挑出靠谱识别结果，按 Top-3 去偏聚合输出主物体与候选
  */
-export function resolveThing(probs: ArrayLike<number> | null, concepts?: readonly VocabConcept[]): Recognition {
-  if (!probs?.length) return { thing: null, candidates: [] }
-
-  if (concepts && concepts.length === probs.length) {
-    const entries: { thing: Thing; prob: number }[] = []
-    for (let i = 0; i < probs.length; i++) {
-      const p = probs[i]
-      if (p < 0.001) continue
-      const c = concepts[i]
-      entries.push({
-        thing: { name: c.name, category: c.category, traits: c.traits ?? inferTraits(c.name, c.category) },
-        prob: p,
-      })
-    }
-    return aggregateTopConcepts(entries, {
-      minConceptProb: 0.0015,
-      candidateThreshold: 0.028,
-      catThreshold: 0.16,
-      nameThreshold: 0.075,
-    })
-  }
+export function resolveThing(concepts: readonly ScoredVocabConcept[] | null): Recognition {
+  if (!concepts?.length) return { thing: null, candidates: [] }
 
   const entries: { thing: Thing; prob: number }[] = []
-  for (let i = 0; i < probs.length; i++) {
-    const p = probs[i]
-    if (p < 0.002) continue
-    const thing = thingOf(i)
-    if (thing) entries.push({ thing, prob: p })
+  for (const c of concepts) {
+    if (c.prob < 0.0015) continue
+    entries.push({
+      thing: { name: c.name, category: c.category, traits: c.traits ?? inferTraits(c.name, c.category) },
+      prob: c.prob,
+    })
   }
   return aggregateTopConcepts(entries, {
-    minConceptProb: 0.002,
-    candidateThreshold: 0.04,
-    catThreshold: 0.28,
-    nameThreshold: 0.16,
+    minConceptProb: 0.0015,
+    candidateThreshold: 0.026,
+    catThreshold: 0.15,
+    nameThreshold: 0.07,
   })
 }
 
