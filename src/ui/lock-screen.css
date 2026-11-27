@@ -1,0 +1,306 @@
+/* 本地隐私锁全屏解锁界面与设置弹层样式 */
+
+.lock-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(36px + var(--safe-t)) 24px calc(28px + var(--safe-b));
+  background:
+    radial-gradient(circle at 20% 12%, rgba(229, 143, 107, 0.14), transparent 46%),
+    radial-gradient(circle at 84% 88%, rgba(168, 220, 207, 0.18), transparent 44%),
+    linear-gradient(180deg, #fffaf2 0%, #fbf3e8 100%);
+  background-size: 100% 100%;
+  color: var(--ink);
+  overflow-y: auto;
+  animation: lock-fade-in 0.2s ease-out;
+}
+
+.lock-screen::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, rgba(160, 130, 98, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(160, 130, 98, 0.055) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.lock-screen-inner {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 340px;
+  margin: auto 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+}
+
+.lock-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+}
+
+.lock-title {
+  margin: 4px 0 0;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  color: var(--ink);
+}
+
+.lock-subtitle {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--sub);
+}
+
+.lock-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  min-height: 24px;
+  padding: 4px 0;
+}
+
+.lock-dots.shake {
+  animation: lock-shake 0.38s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+.lock-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid #d5bfa6;
+  background: rgba(255, 250, 242, 0.9);
+  transition:
+    transform 0.16s var(--spring),
+    background-color 0.16s ease,
+    border-color 0.16s ease;
+}
+
+.lock-dot.filled {
+  background: var(--accent);
+  border-color: var(--accent);
+  transform: scale(1.12);
+}
+
+.lock-dot.error {
+  border-color: #d05a4a;
+  background: #d05a4a;
+}
+
+.lock-error-msg {
+  min-height: 20px;
+  font-size: 13px;
+  color: #c45343;
+  text-align: center;
+  line-height: 1.4;
+}
+
+.lock-keypad {
+  width: 100%;
+  max-width: 284px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px 16px;
+}
+
+.lock-key {
+  height: 60px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.88);
+  border: 1.5px solid var(--line);
+  box-shadow: 0 2px 6px rgba(96, 68, 42, 0.06);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-size: 23px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  transition:
+    transform 0.14s var(--spring),
+    background-color 0.14s ease,
+    border-color 0.14s ease;
+}
+
+.lock-key:active:not(:disabled) {
+  transform: scale(0.92);
+  background: #fff1e2;
+  border-color: rgba(229, 143, 107, 0.55);
+}
+
+.lock-key.aux {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--sub);
+  background: rgba(251, 243, 232, 0.72);
+  box-shadow: none;
+}
+
+.lock-key.empty {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* 设置弹层里的紧凑键盘与选项 */
+.lock-sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.lock-sheet-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 13px;
+  border-radius: 14px;
+  background: #fbf3e8;
+  border: 1px solid var(--line);
+}
+
+.lock-sheet-status strong {
+  font-size: 14.5px;
+  color: var(--ink);
+}
+
+.lock-sheet-status p {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: var(--sub);
+}
+
+.lock-seg-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.lock-seg-row.two {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.lock-seg-btn {
+  padding: 9px 6px;
+  border-radius: 12px;
+  border: 1.5px solid var(--line);
+  background: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  text-align: center;
+  transition:
+    border-color 0.16s ease,
+    background-color 0.16s ease,
+    color 0.16s ease;
+}
+
+.lock-seg-btn.active {
+  border-color: var(--accent);
+  background: rgba(229, 143, 107, 0.12);
+  color: #b86441;
+}
+
+.lock-sheet-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  margin-bottom: 6px;
+}
+
+.lock-pin-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0 2px;
+}
+
+.lock-pin-prompt {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  text-align: center;
+}
+
+.lock-pin-sub {
+  font-size: 12.5px;
+  color: var(--sub);
+  text-align: center;
+  margin-top: -6px;
+}
+
+.lock-keypad.compact {
+  max-width: 268px;
+  gap: 9px 12px;
+}
+
+.lock-keypad.compact .lock-key {
+  height: 48px;
+  border-radius: 14px;
+  font-size: 20px;
+}
+
+.lock-keypad.compact .lock-key.aux {
+  font-size: 13px;
+}
+
+.lock-sheet-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lock-sheet-actions .btn {
+  width: 100%;
+}
+
+@keyframes lock-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes lock-shake {
+  10%,
+  90% {
+    transform: translateX(-2px);
+  }
+  20%,
+  80% {
+    transform: translateX(4px);
+  }
+  30%,
+  50%,
+  70% {
+    transform: translateX(-7px);
+  }
+  40%,
+  60% {
+    transform: translateX(7px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lock-screen,
+  .lock-dots.shake {
+    animation: none;
+  }
+}
