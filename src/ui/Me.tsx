@@ -1,5 +1,5 @@
-// 我的：统计、抠图引擎、离线字体包、安装指引、存储与备份
-import { useCallback, useEffect, useRef, useState } from 'react'
+// 我的：统计、扩展偏好、抠图引擎、离线字体包、安装指引、隐私锁、WebDAV 云同步、存储与备份
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { getSegSpec, setSegModelMode, type SegModelMode } from '../ai/client'
 import {
   HD_MODEL_EXPECTED_BYTES,
@@ -23,9 +23,32 @@ import {
   type FontDownloadProgress,
 } from '../lib/font-cache'
 import { canPromptInstall, isIOS, isNative, isStandalone, onInstallChange, promptInstall, shareFile } from '../lib/platform'
-import { exportBackup, getLastBackupAt, importBackup } from '../lib/store'
+import { getLockConfig, type PrivacyLockConfig } from '../lib/privacy-lock'
+import {
+  cleanOrphanStorage,
+  exportBackup,
+  getLastBackupAt,
+  inspectBackup,
+  scanOrphanStorage,
+  type BackupInspection,
+  type OrphanScanResult,
+} from '../lib/store'
 import type { Page, StickerMeta } from '../lib/types'
 import { APP_VERSION } from '../lib/version'
+import {
+  checkRemoteBackupMeta,
+  clearWebDavConfig,
+  DEFAULT_WEBDAV_PATH,
+  downloadBackupFromWebDav,
+  loadWebDavConfig,
+  saveWebDavConfig,
+  testWebDavConnection,
+  uploadBackupToWebDav,
+  type RemoteBackupMeta,
+  type WebDavConfig,
+} from '../lib/webdav'
+import { BackupImportSheet } from './BackupImportSheet'
+import { formatAutoLockLabel, PrivacyLockSettingsSheet } from './LockScreen'
 import { AppLogo } from './Logo'
 import { toast } from './common'
 import { CountUp } from './fx'
@@ -41,7 +64,7 @@ function formatStorageMb(bytes: number): string {
   return `${mb.toFixed(2)} MB`
 }
 
-function formatLastBackupTime(ts: number | null): string {
+function formatLastBackupTime(ts: number | null | undefined): string {
   if (!ts) return '尚未备份'
   const diff = Date.now() - ts
   if (diff < 60_000) return '刚刚'
@@ -52,7 +75,17 @@ function formatLastBackupTime(ts: number | null): string {
   return dateKey(new Date(ts))
 }
 
-export function Me({ pages, library, onChange }: { pages: Page[]; library: StickerMeta[]; onChange: () => void }) {
+export function Me({
+  pages,
+  library,
+  onChange,
+  extraCards,
+}: {
+  pages: Page[]
+  library: StickerMeta[]
+  onChange: () => void
+  extraCards?: ReactNode
+}) {
   const [, force] = useState(0)
   const [busy, setBusy] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -85,6 +118,30 @@ export function Me({ pages, library, onChange }: { pages: Page[]; library: Stick
 
   const [storageInfo, setStorageInfo] = useState<{ usage: number; quota: number } | null>(null)
   const [lastBackupAt, setLastBackupAtState] = useState<number | null>(() => getLastBackupAt())
+
+  // 备份恢复预检弹层
+  const [pendingImport, setPendingImport] = useState<{
+    file: Blob
+    sourceLabel: string
+    inspection: BackupInspection
+  } | null>(null)
+
+  // 孤儿缓存扫描与清理
+  const [gcScanning, setGcScanning] = useState(false)
+  const [gcCleaning, setGcCleaning] = useState(false)
+  const [gcScan, setGcScan] = useState<OrphanScanResult | null>(null)
+
+  // WebDAV 云端同步
+  const [davCfg, setDavCfg] = useState<WebDavConfig>(() => loadWebDavConfig())
+  const [davExpanded, setDavExpanded] = useState<boolean>(() => !loadWebDavConfig().url)
+  const [davShowPwd, setDavShowPwd] = useState(false)
+  const [davBusy, setDavBusy] = useState<'test' | 'upload' | 'download' | null>(null)
+  const [davNotice, setDavNotice] = useState<{ ok: boolean; text: string } | null>(null)
+  const [remoteMeta, setRemoteMeta] = useState<RemoteBackupMeta | null>(null)
+
+  // 隐私锁
+  const [lockCfg, setLockCfg] = useState<PrivacyLockConfig>(() => getLockConfig())
+  const [lockSheetOpen, setLockSheetOpen] = useState(false)
 
   const refreshStorageEstimate = useCallback(() => {
     if (!navigator.storage?.estimate) return
@@ -269,13 +326,17 @@ export function Me({ pages, library, onChange }: { pages: Page[]; library: Stick
     }
   }
 
+  const exportSnapshotBlob = useCallback(async () => {
+    const blob = await exportBackup()
+    setLastBackupAtState(getLastBackupAt())
+    const r = await shareFile(blob, `拾光备份-${dateKey()}.zip`, '拾光备份')
+    if (r === 'saved') toast('备份文件已保存')
+  }, [])
+
   const doExport = async () => {
     setBusy(true)
     try {
-      const blob = await exportBackup()
-      setLastBackupAtState(getLastBackupAt())
-      const r = await shareFile(blob, `拾光备份-${dateKey()}.zip`, '拾光备份')
-      if (r === 'saved') toast('备份文件已保存')
+      await exportSnapshotBlob()
     } catch (e) {
       toast(e instanceof Error ? e.message : '导出失败')
     } finally {
@@ -283,26 +344,177 @@ export function Me({ pages, library, onChange }: { pages: Page[]; library: Stick
     }
   }
 
-  const doImport = async (file: File | undefined) => {
-    if (!file) return
+  const openBackupImportSheet = async (file: Blob, sourceLabel: string) => {
     setBusy(true)
     try {
-      const r = await importBackup(file)
-      refreshStorageEstimate()
-      toast(r.images > 0 ? `已恢复 ${r.pages} 页手账、${r.images} 张图片` : `已恢复 ${r.pages} 页手账`)
-      onChange()
+      const inspection = await inspectBackup(file)
+      setPendingImport({ file, sourceLabel, inspection })
     } catch (e) {
       toast(e instanceof Error ? e.message : '这个文件读不了')
     } finally {
       setBusy(false)
-      if (fileRef.current) fileRef.current.value = ''
     }
   }
 
-  const storagePercent = storageInfo && storageInfo.quota > 0 ? Math.min(100, (storageInfo.usage / storageInfo.quota) * 100) : 0
+  const doSelectImportFile = async (file: File | undefined) => {
+    if (!file) return
+    if (fileRef.current) fileRef.current.value = ''
+    await openBackupImportSheet(file, file.name || '本地备份文件')
+  }
+
+  const handleImported = (r: { pages: number; skipped: number; images: number }) => {
+    refreshStorageEstimate()
+    setGcScan(null)
+    const parts = [`已恢复 ${r.pages} 页手账`]
+    if (r.skipped > 0) parts.push(`保留本机 ${r.skipped} 页`)
+    if (r.images > 0) parts.push(`${r.images} 张图片`)
+    toast(parts.join(' · '))
+    onChange()
+  }
+
+  const doScanOrphans = async () => {
+    if (gcScanning || gcCleaning) return
+    setGcScanning(true)
+    try {
+      const result = await scanOrphanStorage()
+      setGcScan(result)
+      if (result.orphanImageIds.length === 0 && result.orphanThumbDates.length === 0) {
+        toast('没有发现冗余缓存')
+      }
+    } catch {
+      toast('扫描冗余缓存失败')
+    } finally {
+      setGcScanning(false)
+    }
+  }
+
+  const doCleanOrphans = async () => {
+    if (gcScanning || gcCleaning) return
+    setGcCleaning(true)
+    try {
+      const res = await cleanOrphanStorage()
+      setGcScan({ orphanImageIds: [], orphanThumbDates: [], totalBytes: 0 })
+      refreshStorageEstimate()
+      toast(
+        res.removedImages + res.removedThumbs > 0
+          ? `已清理 ${res.removedImages} 张图片与 ${res.removedThumbs} 张缩略图，释放 ${formatStorageMb(res.freedBytes)}`
+          : '缓存已清理干净',
+      )
+    } catch {
+      toast('清理冗余缓存失败')
+    } finally {
+      setGcCleaning(false)
+    }
+  }
+
+  const updateDavField = <K extends keyof WebDavConfig>(key: K, value: WebDavConfig[K]) => {
+    setDavCfg((prev) => ({ ...prev, [key]: value }))
+    setDavNotice(null)
+  }
+
+  const persistDavCfg = (): WebDavConfig => {
+    const next: WebDavConfig = {
+      ...davCfg,
+      url: davCfg.url.trim(),
+      username: davCfg.username.trim(),
+      path: davCfg.path.trim() || DEFAULT_WEBDAV_PATH,
+    }
+    saveWebDavConfig(next)
+    setDavCfg(next)
+    return next
+  }
+
+  const doTestWebDav = async () => {
+    if (davBusy) return
+    const cfg = persistDavCfg()
+    setDavBusy('test')
+    setDavNotice(null)
+    try {
+      const res = await testWebDavConnection(cfg)
+      if (res.ok) {
+        let extra = ''
+        try {
+          const meta = await checkRemoteBackupMeta(cfg)
+          setRemoteMeta(meta)
+          if (meta.exists) {
+            extra = `；云端已有备份（${meta.size ? formatStorageMb(meta.size) : '大小未知'}）`
+          } else {
+            extra = '；云端尚未上传备份'
+          }
+        } catch {
+          setRemoteMeta(null)
+        }
+        setDavNotice({ ok: true, text: res.message + extra })
+        toast('WebDAV 连接成功')
+      } else {
+        setRemoteMeta(null)
+        setDavNotice({ ok: false, text: res.message })
+      }
+    } finally {
+      setDavBusy(null)
+    }
+  }
+
+  const doUploadWebDav = async () => {
+    if (davBusy) return
+    const cfg = persistDavCfg()
+    setDavBusy('upload')
+    setDavNotice(null)
+    try {
+      const zipBlob = await exportBackup()
+      setLastBackupAtState(getLastBackupAt())
+      const res = await uploadBackupToWebDav(cfg, zipBlob)
+      setDavCfg((prev) => ({ ...prev, lastSyncAt: res.syncedAt }))
+      setRemoteMeta({ exists: true, lastModified: res.syncedAt, size: res.bytes })
+      setDavNotice({ ok: true, text: `已上传同步到云端（${formatStorageMb(res.bytes)}）` })
+      toast('云端同步完成')
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '上传云端备份失败'
+      setDavNotice({ ok: false, text: msg })
+      toast('云端同步失败')
+    } finally {
+      setDavBusy(null)
+    }
+  }
+
+  const doDownloadWebDav = async () => {
+    if (davBusy) return
+    const cfg = persistDavCfg()
+    setDavBusy('download')
+    setDavNotice(null)
+    try {
+      const blob = await downloadBackupFromWebDav(cfg)
+      const inspection = await inspectBackup(blob)
+      setPendingImport({
+        file: blob,
+        sourceLabel: 'WebDAV 云端备份',
+        inspection,
+      })
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '拉取云端备份失败'
+      setDavNotice({ ok: false, text: msg })
+      toast('拉取云端备份失败')
+    } finally {
+      setDavBusy(null)
+    }
+  }
+
+  const doClearWebDav = () => {
+    clearWebDavConfig()
+    setDavCfg(loadWebDavConfig())
+    setRemoteMeta(null)
+    setDavNotice(null)
+    setDavExpanded(true)
+    toast('已清除 WebDAV 配置')
+  }
+
+  const storagePercent =
+    storageInfo && storageInfo.quota > 0 ? Math.min(100, (storageInfo.usage / storageInfo.quota) * 100) : 0
   const needsBackupReminder =
     pages.length >= 3 && (lastBackupAt === null || Date.now() - lastBackupAt > FOURTEEN_DAYS_MS)
   const backupReminderText = lastBackupAt === null ? '建议导出首份备份' : '已超 14 天未备份'
+  const davConfigured = Boolean(davCfg.url.trim())
+  const totalOrphans = gcScan ? gcScan.orphanImageIds.length + gcScan.orphanThumbDates.length : 0
 
   return (
     <div className="home">
@@ -332,6 +544,301 @@ export function Me({ pages, library, onChange }: { pages: Page[]; library: Stick
           </b>
           <span>句评语</span>
         </div>
+      </section>
+
+      {extraCards}
+
+      <section className="card">
+        <div className="me-card-head">
+          <h3>
+            <Icon name="shield" size={16} />
+            隐私锁
+          </h3>
+          <span className="ver-pill">{lockCfg.enabled ? '已开启' : '未开启'}</span>
+        </div>
+        <p className="p">
+          {lockCfg.enabled
+            ? `已启用 ${lockCfg.pinLength === 6 ? '6 位' : '4 位'}数字密码，${formatAutoLockLabel(lockCfg.autoLockMinutes)}。`
+            : '设置 4 位或 6 位本地数字密码，离开应用一段时间或重新打开时锁定手账，防止他人翻看。'}
+        </p>
+        <div className="me-lock-row">
+          <span className="me-lock-meta">
+            {lockCfg.enabled ? (
+              <>
+                密码保护：<strong>仅本机哈希校验</strong>
+              </>
+            ) : (
+              '纯本地锁定，不上传云端'
+            )}
+          </span>
+          <button
+            type="button"
+            className={`btn small${lockCfg.enabled ? '' : ' primary'}`}
+            style={{ marginLeft: 0 }}
+            onClick={() => setLockSheetOpen(true)}
+          >
+            {lockCfg.enabled ? '管理隐私锁' : '设置隐私锁'}
+          </button>
+        </div>
+      </section>
+
+      <section className="card">
+        <div className="me-card-head">
+          <h3>
+            <Icon name="archive" size={16} />
+            备份与存储
+          </h3>
+          {needsBackupReminder && <span className="me-remind-pill">{backupReminderText}</span>}
+        </div>
+        <p className="p">手账只保存在这台设备上。换手机或清理浏览器数据前，记得导出一份 ZIP 备份（兼容旧版 JSON）。</p>
+
+        {storageInfo && (
+          <div className="me-storage-box">
+            <div className="me-storage-row">
+              <span>本机已用空间</span>
+              <strong>
+                {formatStorageMb(storageInfo.usage)} / {formatStorageMb(storageInfo.quota)}
+              </strong>
+            </div>
+            <div
+              className="me-storage-bar"
+              role="progressbar"
+              aria-label="本机存储占用"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(storagePercent)}
+            >
+              <div
+                className={`me-storage-fill${storagePercent >= 80 ? ' warn' : ''}`}
+                style={{ width: `${storageInfo.usage > 0 ? Math.max(2, storagePercent) : 0}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        <div className="me-backup-meta">
+          <span>
+            上次备份时间：<strong>{formatLastBackupTime(lastBackupAt)}</strong>
+          </span>
+        </div>
+
+        <div className="row">
+          <button type="button" className="btn" disabled={busy} onClick={doExport}>
+            <Icon name="download" size={16} />
+            导出备份 (.zip)
+          </button>
+          <button type="button" className="btn" disabled={busy} onClick={() => fileRef.current?.click()}>
+            <Icon name="upload" size={16} />
+            从备份恢复
+          </button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".zip,.json,application/zip,application/json"
+            hidden
+            onChange={(e) => doSelectImportFile(e.target.files?.[0])}
+          />
+        </div>
+
+        <div className="me-gc-box">
+          <div className="me-gc-copy">
+            {!gcScan ? (
+              <span>可扫描删除手账或贴纸后残留的孤儿图片与旧缩略图。</span>
+            ) : totalOrphans === 0 ? (
+              <span>
+                <strong>本机缓存很干净</strong>，未发现冗余图片或旧缩略图。
+              </span>
+            ) : (
+              <span>
+                发现 <strong>{gcScan.orphanImageIds.length}</strong> 张孤儿图片
+                {gcScan.orphanThumbDates.length > 0 ? (
+                  <>
+                    、<strong>{gcScan.orphanThumbDates.length}</strong> 张旧缩略图
+                  </>
+                ) : null}
+                ，可释放 <strong>{formatStorageMb(gcScan.totalBytes)}</strong>
+              </span>
+            )}
+          </div>
+          <div className="me-gc-actions">
+            <button
+              type="button"
+              className="btn small"
+              disabled={gcScanning || gcCleaning}
+              onClick={doScanOrphans}
+            >
+              {gcScanning ? '扫描中…' : gcScan ? '重新扫描' : '扫描冗余缓存'}
+            </button>
+            {totalOrphans > 0 && (
+              <button
+                type="button"
+                className="btn small danger"
+                disabled={gcScanning || gcCleaning}
+                onClick={doCleanOrphans}
+              >
+                <Icon name="trash" size={14} />
+                {gcCleaning ? '清理中…' : '一键清理'}
+              </button>
+            )}
+          </div>
+        </div>
+      </section>
+
+      <section className="card">
+        <div className="me-card-head">
+          <h3>
+            <Icon name="upload" size={16} />
+            云端同步（WebDAV）
+          </h3>
+          <button
+            type="button"
+            className="me-collapse-btn"
+            aria-expanded={davExpanded}
+            onClick={() => setDavExpanded((v) => !v)}
+          >
+            {davExpanded ? '收起配置' : davConfigured ? '编辑配置' : '配置服务'}
+          </button>
+        </div>
+
+        <p className="p">
+          直连你自己的坚果云、Nextcloud 或家庭 NAS，无需中间服务器，随时上传备份或跨设备拉取合并。
+        </p>
+
+        <div className="me-backup-meta">
+          <span>
+            状态：<strong>{davConfigured ? '已配置' : '未配置'}</strong>
+          </span>
+          {davCfg.lastSyncAt && (
+            <span>
+              上次同步：<strong>{formatLastBackupTime(davCfg.lastSyncAt)}</strong>
+            </span>
+          )}
+          {remoteMeta?.exists && remoteMeta.size !== undefined && (
+            <span>
+              云端文件：<strong>{formatStorageMb(remoteMeta.size)}</strong>
+            </span>
+          )}
+        </div>
+
+        {davExpanded && (
+          <div className="me-webdav-form">
+            <div className="me-field">
+              <label htmlFor="dav-url">WebDAV 目录地址</label>
+              <input
+                id="dav-url"
+                type="url"
+                className="me-input"
+                placeholder="https://dav.jianguoyun.com/dav/Pickday/"
+                value={davCfg.url}
+                onChange={(e) => updateDavField('url', e.target.value)}
+                autoComplete="off"
+                spellCheck={false}
+              />
+              <p className="me-field-hint">
+                坚果云示例：https://dav.jianguoyun.com/dav/Pickday/（需在安全选项生成「应用密码」）
+              </p>
+            </div>
+
+            <div className="me-field">
+              <label htmlFor="dav-user">用户名 / 邮箱</label>
+              <input
+                id="dav-user"
+                type="text"
+                className="me-input"
+                placeholder="your@email.com"
+                value={davCfg.username}
+                onChange={(e) => updateDavField('username', e.target.value)}
+                autoComplete="username"
+              />
+            </div>
+
+            <div className="me-field">
+              <label htmlFor="dav-pwd">应用密码</label>
+              <div className="me-input-wrap">
+                <input
+                  id="dav-pwd"
+                  type={davShowPwd ? 'text' : 'password'}
+                  className="me-input has-toggle"
+                  placeholder="请输入 WebDAV 应用密码"
+                  value={davCfg.password}
+                  onChange={(e) => updateDavField('password', e.target.value)}
+                  autoComplete="current-password"
+                />
+                <button
+                  type="button"
+                  className="me-input-toggle"
+                  onClick={() => setDavShowPwd((v) => !v)}
+                >
+                  {davShowPwd ? '隐藏' : '显示'}
+                </button>
+              </div>
+            </div>
+
+            <div className="me-field">
+              <label htmlFor="dav-path">远端备份文件名</label>
+              <input
+                id="dav-path"
+                type="text"
+                className="me-input"
+                placeholder={DEFAULT_WEBDAV_PATH}
+                value={davCfg.path}
+                onChange={(e) => updateDavField('path', e.target.value)}
+                autoComplete="off"
+                spellCheck={false}
+              />
+            </div>
+
+            <div className="row">
+              <button
+                type="button"
+                className="btn small"
+                style={{ marginLeft: 0 }}
+                disabled={davBusy !== null || !davCfg.url.trim()}
+                onClick={doTestWebDav}
+              >
+                {davBusy === 'test' ? '测试中…' : '测试连接'}
+              </button>
+              {davConfigured && (
+                <button
+                  type="button"
+                  className="btn small danger"
+                  style={{ marginLeft: 0 }}
+                  disabled={davBusy !== null}
+                  onClick={doClearWebDav}
+                >
+                  清除配置
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        <div className="row">
+          <button
+            type="button"
+            className="btn primary"
+            disabled={davBusy !== null || !davConfigured}
+            onClick={doUploadWebDav}
+          >
+            <Icon name="upload" size={16} />
+            {davBusy === 'upload' ? '正在上传…' : '上传同步到云端'}
+          </button>
+          <button
+            type="button"
+            className="btn"
+            disabled={davBusy !== null || !davConfigured}
+            onClick={doDownloadWebDav}
+          >
+            <Icon name="download" size={16} />
+            {davBusy === 'download' ? '正在拉取…' : '从云端拉取恢复'}
+          </button>
+        </div>
+
+        {davNotice && (
+          <div className={`me-status-banner ${davNotice.ok ? 'ok' : 'err'}`} role="status">
+            {davNotice.text}
+          </div>
+        )}
       </section>
 
       <section className="card">
@@ -442,7 +949,15 @@ export function Me({ pages, library, onChange }: { pages: Page[]; library: Stick
                   background: activeMode === 'standard' ? 'rgba(229, 143, 107, 0.10)' : '#fff',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontWeight: 600, fontSize: 14 }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    fontWeight: 600,
+                    fontSize: 14,
+                  }}
+                >
                   <span>标准极速</span>
                   {activeMode === 'standard' && <Icon name="check-circle" size={15} />}
                 </div>
@@ -463,7 +978,15 @@ export function Me({ pages, library, onChange }: { pages: Page[]; library: Stick
                   background: activeMode === 'hd' ? 'rgba(229, 143, 107, 0.10)' : '#fff',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontWeight: 600, fontSize: 14 }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    fontWeight: 600,
+                    fontSize: 14,
+                  }}
+                >
                   <span>高清精细</span>
                   {activeMode === 'hd' && <Icon name="check-circle" size={15} />}
                 </div>
@@ -564,12 +1087,7 @@ export function Me({ pages, library, onChange }: { pages: Page[]; library: Stick
 
             <div className="me-cache-foot">
               <span className="hint">已离线缓存（{formatFontBytes(fontState.bytes || FONT_EXPECTED_BYTES)}）</span>
-              <button
-                type="button"
-                className="btn small danger"
-                disabled={fontBusy}
-                onClick={doDeleteFont}
-              >
+              <button type="button" className="btn small danger" disabled={fontBusy} onClick={doDeleteFont}>
                 <Icon name="trash" size={14} />
                 清理字体缓存
               </button>
@@ -633,71 +1151,12 @@ export function Me({ pages, library, onChange }: { pages: Page[]; library: Stick
       )}
 
       <section className="card">
-        <div className="me-card-head">
-          <h3>
-            <Icon name="archive" size={16} />
-            备份与存储
-          </h3>
-          {needsBackupReminder && <span className="me-remind-pill">{backupReminderText}</span>}
-        </div>
-        <p className="p">手账只保存在这台设备上。换手机或清理浏览器数据前，记得导出一份 ZIP 备份（兼容旧版 JSON）。</p>
-
-        {storageInfo && (
-          <div className="me-storage-box">
-            <div className="me-storage-row">
-              <span>本机已用空间</span>
-              <strong>
-                {formatStorageMb(storageInfo.usage)} / {formatStorageMb(storageInfo.quota)}
-              </strong>
-            </div>
-            <div
-              className="me-storage-bar"
-              role="progressbar"
-              aria-label="本机存储占用"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={Math.round(storagePercent)}
-            >
-              <div
-                className={`me-storage-fill${storagePercent >= 80 ? ' warn' : ''}`}
-                style={{ width: `${storageInfo.usage > 0 ? Math.max(2, storagePercent) : 0}%` }}
-              />
-            </div>
-          </div>
-        )}
-
-        <div className="me-backup-meta">
-          <span>
-            上次备份时间：<strong>{formatLastBackupTime(lastBackupAt)}</strong>
-          </span>
-        </div>
-
-        <div className="row">
-          <button type="button" className="btn" disabled={busy} onClick={doExport}>
-            <Icon name="download" size={16} />
-            导出备份 (.zip)
-          </button>
-          <button type="button" className="btn" disabled={busy} onClick={() => fileRef.current?.click()}>
-            <Icon name="upload" size={16} />
-            从备份恢复
-          </button>
-          <input
-            ref={fileRef}
-            type="file"
-            accept=".zip,.json,application/zip,application/json"
-            hidden
-            onChange={(e) => doImport(e.target.files?.[0])}
-          />
-        </div>
-      </section>
-
-      <section className="card">
         <h3>
           <Icon name="shield" size={16} />
           关于隐私
         </h3>
         <p className="p">
-          抠图和识别用的是装在本机的小模型，照片不会上传到任何服务器；所有手账、贴纸都只存在你的设备里。
+          抠图和识别用的是装在本机的小模型，照片不会上传到任何服务器；所有手账、贴纸都只存在你的设备里（仅在你主动触发 WebDAV 同步时上传到你配置的私人网盘）。
         </p>
       </section>
 
@@ -711,6 +1170,24 @@ export function Me({ pages, library, onChange }: { pages: Page[]; library: Stick
           <p>拍照抠图做贴纸 · 自动配评语的日常手账</p>
         </div>
       </section>
+
+      {pendingImport && (
+        <BackupImportSheet
+          file={pendingImport.file}
+          sourceLabel={pendingImport.sourceLabel}
+          inspection={pendingImport.inspection}
+          onClose={() => setPendingImport(null)}
+          onImported={handleImported}
+          onExportSnapshot={exportSnapshotBlob}
+        />
+      )}
+
+      {lockSheetOpen && (
+        <PrivacyLockSettingsSheet
+          onClose={() => setLockSheetOpen(false)}
+          onChange={() => setLockCfg(getLockConfig())}
+        />
+      )}
     </div>
   )
 }
