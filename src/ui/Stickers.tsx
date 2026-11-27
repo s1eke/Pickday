@@ -1,14 +1,15 @@
 // 贴纸库：实拍日常主角贴纸（配手账便签寄语） + 手账装饰贴纸（精简拼贴预览卡）
-import { useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { JSX } from 'react'
 import { inferThingFromCustomName, rerollComment } from '../ai/comment'
 import { CATEGORY_NAME } from '../ai/taxonomy'
 import type { Category, Thing } from '../ai/taxonomy'
 import { useBack } from '../lib/backstack'
+import { cnDate } from '../lib/dates'
 import { shareFile } from '../lib/platform'
 import { getImage, removeFromLibrary } from '../lib/store'
 import { TIP_FONT } from '../lib/tipstyle'
-import type { StickerMeta } from '../lib/types'
+import type { Page, StickerMeta } from '../lib/types'
 import { StickerImg, toast } from './common'
 import { TypeText, cssVars, flash, spin, useClosing, useTilt } from './fx'
 import { Icon, ThingIcon } from './icons'
@@ -37,11 +38,16 @@ export const DECO_GROUP_LABELS: Record<DecoGroup, string> = {
   accent: '压花星芒',
 }
 
+const ALL_CATEGORIES = Object.keys(CATEGORY_NAME) as Category[]
+
 interface Props {
   library: StickerMeta[]
+  pages?: Page[]
   onChange: () => void
   onUse: (s: StickerMeta) => void
   onCapture: () => void
+  onOpenPage?: (date: string) => void
+  onUpdateSticker?: (imgId: string, patch: { label?: string; category?: string }) => Promise<void>
 }
 
 function BuiltinSpark({ size = 13 }: { size?: number }) {
@@ -169,10 +175,11 @@ function formatCaptureDate(ts: number): string {
   return `${d.getMonth() + 1}月${d.getDate()}日 拾光`
 }
 
-export function Stickers({ library, onChange, onUse, onCapture }: Props) {
+export function Stickers({ library, pages, onChange, onUse, onCapture, onOpenPage, onUpdateSticker }: Props) {
   const [cur, setCur] = useState<StickerMeta | null>(null)
   const [source, setSource] = useState<SourceFilter>('all')
   const [filter, setFilter] = useState<string>('all')
+  const [query, setQuery] = useState<string>('')
 
   const userCount = library.filter((s) => !isDecoMeta(s)).length
   const builtinCount = library.filter(isDecoMeta).length
@@ -209,12 +216,29 @@ export function Stickers({ library, onChange, onUse, onCapture }: Props) {
       ? filter
       : 'all'
 
-  const shown =
+  const byFilter =
     activeFilter === 'all'
       ? bySource
       : activeFilter.startsWith('deco:')
         ? bySource.filter((s) => isDecoMeta(s) && (s as DecoMeta).decoGroup === activeFilter.slice(5))
         : bySource.filter((s) => !isDecoMeta(s) && s.category === activeFilter.slice(4))
+
+  const normalizedQuery = query.trim().toLowerCase()
+  const shown = normalizedQuery
+    ? byFilter.filter((s) => {
+        const meta = s as DecoMeta
+        const label = (s.label ?? '').toLowerCase()
+        const catName = s.category ? (CATEGORY_NAME[s.category as Category] ?? '').toLowerCase() : ''
+        const decoGroupLabel = meta.decoGroup ? DECO_GROUP_LABELS[meta.decoGroup].toLowerCase() : ''
+        const decoHint = (meta.decoHint ?? '').toLowerCase()
+        return (
+          label.includes(normalizedQuery) ||
+          catName.includes(normalizedQuery) ||
+          decoGroupLabel.includes(normalizedQuery) ||
+          decoHint.includes(normalizedQuery)
+        )
+      })
+    : byFilter
 
   const pickSource = (next: SourceFilter) => {
     setSource(next)
@@ -291,6 +315,30 @@ export function Stickers({ library, onChange, onUse, onCapture }: Props) {
             </div>
           )}
 
+          <div className="stk-search-wrap" role="search">
+            <span className="stk-search-ic" aria-hidden="true">
+              <Icon name="search" size={16} />
+            </span>
+            <input
+              type="search"
+              className="stk-search-input"
+              placeholder="搜索贴纸名称、分类或拼贴用法…"
+              aria-label="搜索贴纸"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            {query && (
+              <button
+                type="button"
+                className="stk-search-clear"
+                onClick={() => setQuery('')}
+                aria-label="清空搜索"
+              >
+                <Icon name="close" size={14} />
+              </button>
+            )}
+          </div>
+
           <div className="stk-source-row" role="tablist" aria-label="贴纸来源">
             <button
               className={'stk-src-pill' + (activeSource === 'all' ? ' on' : '')}
@@ -345,29 +393,59 @@ export function Stickers({ library, onChange, onUse, onCapture }: Props) {
             </div>
           )}
 
-          <div className="lib-grid page stk-grid" key={activeSource + ':' + activeFilter}>
-            {shown.map((s, i) => {
-              const deco = isDecoMeta(s)
-              return (
-                <button
-                  key={s.imgId}
-                  className={'lib-cell stk-cell' + (deco ? ' is-builtin' : ' is-user')}
-                  style={cssVars({ '--i': Math.min(i, 15) })}
-                  onClick={() => setCur(s)}
-                >
-                  {deco && (
-                    <span className="stk-cell-spark" title="装饰贴纸">
-                      <BuiltinSpark />
-                    </span>
-                  )}
-                  <div className="stk-cell-art">
-                    <StickerImg imgId={s.imgId} />
-                  </div>
-                  {s.label && <em className="stk-cell-tag">{s.label}</em>}
-                </button>
-              )
-            })}
-          </div>
+          {shown.length === 0 ? (
+            <div className="stk-empty-search" role="status">
+              <div className="stk-empty-ic" aria-hidden="true">
+                <Icon name="search" size={26} />
+              </div>
+              <b>{normalizedQuery ? `没有找到「${query.trim()}」` : '这个分类下还没有贴纸'}</b>
+              <span>{normalizedQuery ? '换个关键词试试，或清空搜索看看全部贴纸' : '切换其他分类，或拍一张新贴纸吧'}</span>
+              <div className="stk-empty-actions">
+                {normalizedQuery && (
+                  <button type="button" className="stk-empty-btn" onClick={() => setQuery('')}>
+                    清空搜索
+                  </button>
+                )}
+                {(activeSource !== 'all' || activeFilter !== 'all') && (
+                  <button
+                    type="button"
+                    className="stk-empty-btn ghost"
+                    onClick={() => {
+                      setSource('all')
+                      setFilter('all')
+                      setQuery('')
+                    }}
+                  >
+                    查看全部贴纸
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="lib-grid page stk-grid" key={activeSource + ':' + activeFilter}>
+              {shown.map((s, i) => {
+                const deco = isDecoMeta(s)
+                return (
+                  <button
+                    key={s.imgId}
+                    className={'lib-cell stk-cell' + (deco ? ' is-builtin' : ' is-user')}
+                    style={cssVars({ '--i': Math.min(i, 15) })}
+                    onClick={() => setCur(s)}
+                  >
+                    {deco && (
+                      <span className="stk-cell-spark" title="装饰贴纸">
+                        <BuiltinSpark />
+                      </span>
+                    )}
+                    <div className="stk-cell-art">
+                      <StickerImg imgId={s.imgId} />
+                    </div>
+                    {s.label && <em className="stk-cell-tag">{s.label}</em>}
+                  </button>
+                )
+              })}
+            </div>
+          )}
         </>
       )}
 
@@ -376,6 +454,7 @@ export function Stickers({ library, onChange, onUse, onCapture }: Props) {
           key={cur.imgId}
           sticker={cur}
           library={library}
+          pages={pages}
           onClose={() => setCur(null)}
           onUse={(chosen) => {
             setCur(null)
@@ -383,6 +462,16 @@ export function Stickers({ library, onChange, onUse, onCapture }: Props) {
           }}
           onSave={save}
           onRemove={remove}
+          onChange={onChange}
+          onOpenPage={onOpenPage}
+          onUpdateSticker={async (imgId, patch) => {
+            await onUpdateSticker?.(imgId, patch)
+            setCur((prev) =>
+              prev && prev.imgId === imgId
+                ? { ...prev, label: patch.label, category: patch.category }
+                : prev,
+            )
+          }}
         />
       )}
     </div>
@@ -392,10 +481,14 @@ export function Stickers({ library, onChange, onUse, onCapture }: Props) {
 interface ModalProps {
   sticker: StickerMeta
   library: StickerMeta[]
+  pages?: Page[]
   onClose: () => void
   onUse: (s: StickerMeta) => void
   onSave: (s: StickerMeta) => void
   onRemove: (s: StickerMeta) => void
+  onChange: () => void
+  onOpenPage?: (date: string) => void
+  onUpdateSticker?: (imgId: string, patch: { label?: string; category?: string }) => Promise<void>
 }
 
 function StickerPreviewModal(props: ModalProps) {
@@ -483,14 +576,115 @@ function DecoStickerPreviewModal({ sticker, onClose, onUse, onSave }: ModalProps
   )
 }
 
-/** 实拍主角贴纸详情卡：小巧标本展示台 + 放大的手账寄语便签卡 */
-function UserStickerPreviewModal({ sticker, library, onClose, onUse, onSave, onRemove }: ModalProps) {
+/** 实拍主角贴纸详情卡：小巧标本展示台 + 放大的手账寄语便签卡 + 常客足迹 */
+function UserStickerPreviewModal({
+  sticker,
+  library,
+  pages,
+  onClose,
+  onUse,
+  onSave,
+  onRemove,
+  onChange,
+  onOpenPage,
+  onUpdateSticker,
+}: ModalProps) {
   const [closing, close] = useClosing(onClose, 200)
   useBack(close)
 
-  const thing = resolveStickerThing(sticker, library)
-  const catKey = (thing?.category ?? (sticker.category as Category | undefined) ?? 'generic') as Category
+  const [curLabel, setCurLabel] = useState<string>(sticker.label ?? '')
+  const [curCategory, setCurCategory] = useState<string | undefined>(sticker.category)
+
+  const effectiveSticker = useMemo<StickerMeta>(
+    () => ({
+      ...sticker,
+      label: curLabel || undefined,
+      category: curCategory,
+    }),
+    [sticker, curLabel, curCategory],
+  )
+
+  const thing = useMemo(() => resolveStickerThing(effectiveSticker, library), [effectiveSticker, library])
+  const catKey = (thing?.category ?? (effectiveSticker.category as Category | undefined) ?? 'generic') as Category
   const catLabel = CATEGORY_NAME[catKey] ?? '日常'
+
+  const [metaEditing, setMetaEditing] = useState(false)
+  const [editLabel, setEditLabel] = useState('')
+  const [editCat, setEditCat] = useState<Category>(catKey)
+  const [catPicked, setCatPicked] = useState(false)
+  const [savingMeta, setSavingMeta] = useState(false)
+  const catPickerRef = useRef<HTMLDivElement>(null)
+
+  const previewEditCat: Category = useMemo(() => {
+    const trimmed = editLabel.trim()
+    if (!catPicked && trimmed && trimmed !== curLabel.trim()) {
+      const inferred = inferThingFromCustomName(trimmed, library)
+      if (inferred) return inferred.category
+    }
+    return editCat
+  }, [catPicked, editLabel, curLabel, library, editCat])
+
+  useEffect(() => {
+    if (!metaEditing) return
+    const activeChip = catPickerRef.current?.querySelector<HTMLButtonElement>('button.on')
+    activeChip?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' })
+  }, [metaEditing, previewEditCat])
+
+  const openMetaEditor = () => {
+    setEditLabel(curLabel)
+    setEditCat(catKey)
+    setCatPicked(false)
+    setMetaEditing(true)
+  }
+
+  const cancelMetaEditor = () => {
+    setMetaEditing(false)
+  }
+
+  const saveMetaEditor = async () => {
+    if (savingMeta) return
+    const nextLabel = editLabel.trim().slice(0, 12)
+    const labelChanged = nextLabel !== curLabel.trim()
+    let nextCat: Category = editCat
+    if (labelChanged && !catPicked && nextLabel) {
+      const inferred = inferThingFromCustomName(nextLabel, library)
+      if (inferred) nextCat = inferred.category
+    }
+    setSavingMeta(true)
+    try {
+      await onUpdateSticker?.(sticker.imgId, {
+        label: nextLabel || undefined,
+        category: nextCat,
+      })
+      setCurLabel(nextLabel)
+      setCurCategory(nextCat)
+      setMetaEditing(false)
+      onChange()
+      toast('已更新贴纸名称，下次拍照会自动记住')
+    } finally {
+      setSavingMeta(false)
+    }
+  }
+
+  const footprintDates = useMemo(() => {
+    if (!pages || pages.length === 0) return []
+    const targetLabel = effectiveSticker.label?.trim()
+    const matchedIds = new Set<string>([effectiveSticker.imgId])
+    if (targetLabel) {
+      for (const s of library) {
+        if (s.label?.trim() === targetLabel) {
+          matchedIds.add(s.imgId)
+        }
+      }
+    }
+    const seen = new Set<string>()
+    for (const p of pages) {
+      if (!p?.date || seen.has(p.date)) continue
+      const hit = p.items.some((it) => it.kind === 'sticker' && matchedIds.has(it.imgId))
+      if (hit) seen.add(p.date)
+    }
+    return [...seen].sort((a, b) => (a < b ? 1 : a > b ? -1 : 0))
+  }, [pages, library, effectiveSticker.imgId, effectiveSticker.label])
 
   const [previewTip, setPreviewTip] = useState<string>(() => {
     const preset = (sticker as DecoMeta).defaultComment?.trim()
@@ -533,8 +727,10 @@ function UserStickerPreviewModal({ sticker, library, onClose, onUse, onSave, onR
 
   const handleUse = () => {
     const chosen = (draft !== null ? draft : previewTip).trim() || previewTip
-    onUse({ ...sticker, defaultComment: chosen } as StickerMeta)
+    onUse({ ...effectiveSticker, defaultComment: chosen } as StickerMeta)
   }
+
+  const displayName = curLabel || thing?.name || '日常贴纸'
 
   return (
     <div className={'sheet-mask stk-modal-mask' + (closing ? ' closing' : '')} onClick={close}>
@@ -542,7 +738,7 @@ function UserStickerPreviewModal({ sticker, library, onClose, onUse, onSave, onR
         className="stk-modal"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
-        aria-label={sticker.label ?? '贴纸详情'}
+        aria-label={displayName || '贴纸详情'}
       >
         <div className="stk-modal-grip" />
         <button className="stk-modal-close" onClick={close} aria-label="关闭">
@@ -550,17 +746,97 @@ function UserStickerPreviewModal({ sticker, library, onClose, onUse, onSave, onR
         </button>
 
         {/* 1. 顶部小巧贴纸标本展示区 */}
-        <div className={'stk-showcase' + (draft !== null ? ' editing' : '')}>
+        <div className={'stk-showcase' + (draft !== null || metaEditing ? ' editing' : '')}>
           <div className="stk-specimen" ref={specimenRef}>
             <StickerImg imgId={sticker.imgId} className="stk-specimen-img" />
           </div>
-          <div className="stk-meta-row">
-            <span className="stk-meta-pill name">
-              <ThingIcon thing={thing ?? { name: '', category: 'generic' }} size={15} />
-              <span>{sticker.label ?? (thing?.name || '日常贴纸')}</span>
-            </span>
-            <span className="stk-meta-pill date">{formatCaptureDate(sticker.createdAt)}</span>
-          </div>
+
+          {metaEditing ? (
+            <div className="stk-meta-editor" role="region" aria-label="编辑贴纸名称与分类">
+              <div className="stk-meta-input-row">
+                <input
+                  autoFocus
+                  type="text"
+                  className="stk-meta-input"
+                  maxLength={12}
+                  placeholder="起个贴纸名字，如 生椰拿铁…"
+                  aria-label="贴纸名称"
+                  value={editLabel}
+                  onChange={(e) => setEditLabel(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault()
+                      saveMetaEditor()
+                    } else if (e.key === 'Escape') {
+                      e.stopPropagation()
+                      cancelMetaEditor()
+                    }
+                  }}
+                />
+                <span className="stk-meta-count">{editLabel.length}/12</span>
+              </div>
+
+              <div className="stk-meta-cats" ref={catPickerRef} role="radiogroup" aria-label="选择贴纸分类">
+                {ALL_CATEGORIES.map((c) => {
+                  const selected = previewEditCat === c
+                  return (
+                    <button
+                      key={c}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      className={'stk-meta-cat' + (selected ? ' on' : '')}
+                      onClick={() => {
+                        setEditCat(c)
+                        setCatPicked(true)
+                      }}
+                    >
+                      <ThingIcon thing={{ name: '', category: c }} size={13} />
+                      <span>{CATEGORY_NAME[c]}</span>
+                    </button>
+                  )
+                })}
+              </div>
+
+              <div className="stk-meta-editor-foot">
+                <span className="stk-meta-editor-hint">改名后下次拍照会自动记住</span>
+                <div className="stk-meta-editor-btns">
+                  <button
+                    type="button"
+                    className="stk-chip-btn ghost"
+                    onClick={cancelMetaEditor}
+                    disabled={savingMeta}
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="button"
+                    className="stk-chip-btn accent"
+                    onClick={saveMetaEditor}
+                    disabled={savingMeta}
+                  >
+                    <Icon name="check" size={14} />
+                    {savingMeta ? '保存中…' : '保存'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="stk-meta-row">
+              <button
+                type="button"
+                className="stk-meta-pill name editable"
+                onClick={openMetaEditor}
+                title="点击修改名称和分类"
+                aria-label={`编辑贴纸名称：${displayName}`}
+              >
+                <ThingIcon thing={thing ?? { name: '', category: 'generic' }} size={15} />
+                <span>{displayName}</span>
+                <Icon name="edit" size={12} className="stk-meta-edit-ic" />
+              </button>
+              <span className="stk-meta-pill date">{formatCaptureDate(sticker.createdAt)}</span>
+            </div>
+          )}
         </div>
 
         {/* 2. 中部放大的手账寄语便签卡 */}
@@ -637,6 +913,40 @@ function UserStickerPreviewModal({ sticker, library, onClose, onUse, onSave, onR
           </div>
         </div>
 
+        {/* 2.5 常客足迹：按日期列出出镜过的手账页 */}
+        {footprintDates.length > 0 && (
+          <div className="stk-footprint" aria-label={`常客足迹，共出镜 ${footprintDates.length} 天`}>
+            <div className="stk-footprint-head">
+              <span className="stk-footprint-title">
+                <i aria-hidden="true" />
+                常客足迹 · 出镜 {footprintDates.length} 天
+              </span>
+            </div>
+            <div className="stk-footprint-list">
+              {footprintDates.slice(0, 6).map((date) => (
+                <button
+                  key={date}
+                  type="button"
+                  className="stk-footprint-pill"
+                  onClick={() => {
+                    onClose()
+                    onOpenPage?.(date)
+                  }}
+                  title={`打开 ${cnDate(date)} 手账`}
+                >
+                  <span>{cnDate(date)}</span>
+                  <Icon name="chevron-right" size={11} />
+                </button>
+              ))}
+              {footprintDates.length > 6 && (
+                <span className="stk-footprint-more" aria-label={`还有 ${footprintDates.length - 6} 天`}>
+                  +{footprintDates.length - 6}
+                </span>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* 3. 底部操作按钮 */}
         <div className="stk-actions">
           <button className="btn primary stk-btn-use" onClick={handleUse}>
@@ -644,11 +954,11 @@ function UserStickerPreviewModal({ sticker, library, onClose, onUse, onSave, onR
             贴到今天
           </button>
           <div className="stk-actions-sub">
-            <button className="btn stk-btn-sub" onClick={() => onSave(sticker)}>
+            <button className="btn stk-btn-sub" onClick={() => onSave(effectiveSticker)}>
               <Icon name="share" size={15} />
               保存 / 分享
             </button>
-            <button className="btn danger stk-btn-sub stk-btn-del" onClick={() => onRemove(sticker)}>
+            <button className="btn danger stk-btn-sub stk-btn-del" onClick={() => onRemove(effectiveSticker)}>
               <Icon name="trash" size={15} />
               删除
             </button>

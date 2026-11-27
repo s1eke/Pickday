@@ -407,21 +407,21 @@
   transform: scale(0.86) rotate(90deg);
 }
 
-/* ---------- 1. 顶部小巧精致的贴纸标本展示台（~108px 底座） ---------- */
+/* ---------- 1. 顶部放大贴纸标本展示台（与下方 tips 约 50/50 均衡） ---------- */
 .stk-showcase {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 9px;
-  padding: 2px 0 6px;
-  perspective: 600px;
+  gap: 8px;
+  padding: 2px 0 4px;
+  perspective: 640px;
 }
 
 .stk-specimen {
   position: relative;
-  width: 112px;
-  height: 112px;
-  border-radius: 30px;
+  width: min(100%, 256px);
+  height: clamp(168px, 26vh, 216px);
+  border-radius: 28px;
   background: linear-gradient(145deg, #fffdf9 0%, #f7ecdc 100%);
   border: 1.5px solid #e7d8c3;
   box-shadow:
@@ -430,7 +430,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 10px;
+  padding: 14px;
   transform: rotateY(calc(var(--tx, 0) * 14deg)) rotateX(calc(var(--ty, 0) * -12deg));
   transition:
     transform 0.35s var(--spring),
@@ -446,17 +446,17 @@
 .stk-specimen::before {
   content: '';
   position: absolute;
-  inset: 6px;
-  border-radius: 23px;
+  inset: 7px;
+  border-radius: 21px;
   border: 1.2px dashed rgba(198, 174, 146, 0.72);
   pointer-events: none;
 }
 
 .stk-showcase.editing .stk-specimen {
-  width: 82px;
-  height: 82px;
+  width: 88px;
+  height: 88px;
   border-radius: 22px;
-  padding: 7px;
+  padding: 8px;
 }
 
 .stk-showcase.editing .stk-specimen::before {
@@ -465,20 +465,20 @@
 }
 
 .stk-specimen-img {
-  max-width: 90px;
-  max-height: 90px;
+  max-width: 100%;
+  max-height: 100%;
   width: auto;
   height: auto;
   object-fit: contain;
-  filter: drop-shadow(0 4px 8px rgba(80, 50, 20, 0.22));
+  filter: drop-shadow(0 6px 12px rgba(80, 50, 20, 0.22));
   animation:
     pop-in 0.42s var(--spring) 0.05s backwards,
     stk-bob 3s ease-in-out 0.5s infinite alternate;
 }
 
 .stk-showcase.editing .stk-specimen-img {
-  max-width: 64px;
-  max-height: 64px;
+  max-width: 68px;
+  max-height: 68px;
 }
 
 @keyframes stk-bob {
@@ -533,10 +533,10 @@
   font-size: 11.8px;
 }
 
-/* ---------- 2. 中部放大的手账便签纸卡（Stationery Tips Card） ---------- */
+/* ---------- 2. 中部紧凑精致的手账便签纸卡（与贴纸展示区约 50/50 均衡） ---------- */
 .stk-note-wrap {
   position: relative;
-  margin: 14px 2px 14px;
+  margin: 10px 2px 12px;
 }
 
 /* 底层错位衬纸，增加手账便签叠放层次 */
@@ -559,7 +559,7 @@
   box-shadow:
     0 8px 22px rgba(85, 52, 22, 0.09),
     inset 0 1px 0 #ffffff;
-  padding: 18px 16px 13px;
+  padding: 14px 14px 10px;
 }
 
 /* 顶部和纸胶带条 */
@@ -625,16 +625,19 @@
   opacity: 0.88;
 }
 
-/* 横线信笺纸纹正文区 */
+/* 横线信笺纸纹正文区（长句可滚动不溢出） */
 .stk-note-body {
   position: relative;
-  min-height: 122px;
-  padding: 12px 14px 12px 18px;
+  min-height: 82px;
+  max-height: 148px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 9px 12px 9px 16px;
   border-radius: 13px;
   background-color: #fffaf1;
   background-image:
     linear-gradient(90deg, transparent 11px, rgba(229, 143, 107, 0.24) 11px, rgba(229, 143, 107, 0.24) 12px, transparent 12px),
-    repeating-linear-gradient(to bottom, transparent 0px, transparent 33px, rgba(216, 198, 174, 0.46) 33px, rgba(216, 198, 174, 0.46) 34px);
+    repeating-linear-gradient(to bottom, transparent 0px, transparent 28px, rgba(216, 198, 174, 0.46) 28px, rgba(216, 198, 174, 0.46) 29px);
   border: 1px solid rgba(234, 220, 200, 0.72);
   display: flex;
   align-items: center;
@@ -643,7 +646,7 @@
 .stk-quote-mark {
   position: absolute;
   font-family: Georgia, 'Songti SC', serif;
-  font-size: 32px;
+  font-size: 26px;
   line-height: 1;
   color: rgba(229, 143, 107, 0.34);
   pointer-events: none;
@@ -652,31 +655,31 @@
 
 .stk-quote-mark.open {
   top: 4px;
-  left: 15px;
+  left: 14px;
 }
 
 .stk-quote-mark.close {
-  right: 10px;
-  bottom: -6px;
+  right: 9px;
+  bottom: -4px;
 }
 
 .stk-note-quote {
   width: 100%;
-  margin: 0;
-  padding: 8px 6px 6px 10px;
-  font-size: 21.5px;
-  line-height: 1.68;
+  margin: auto 0;
+  padding: 4px 4px 4px 8px;
+  font-size: 18px;
+  line-height: 1.56;
   font-weight: 600;
   color: #463326;
-  letter-spacing: 0.3px;
+  letter-spacing: 0.25px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   cursor: text;
 }
 
 .stk-note-quote.long {
-  font-size: 19.5px;
-  line-height: 1.62;
+  font-size: 16.5px;
+  line-height: 1.5;
 }
 
 .stk-note-textarea {
@@ -686,8 +689,8 @@
   resize: none;
   background: transparent;
   padding: 4px 4px 4px 8px;
-  font-size: 20px;
-  line-height: 1.65;
+  font-size: 17.5px;
+  line-height: 1.55;
   font-weight: 600;
   color: #463326;
 }
@@ -698,8 +701,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-top: 10px;
-  padding-top: 8px;
+  margin-top: 8px;
+  padding-top: 7px;
   border-top: 1px dashed rgba(222, 206, 184, 0.75);
 }
 
@@ -815,8 +818,8 @@
 .stk-deco-stage {
   position: relative;
   width: 100%;
-  max-width: 276px;
-  height: 136px;
+  max-width: 296px;
+  height: clamp(160px, 24vh, 196px);
   border-radius: 24px;
   background-color: #fffdf8;
   background-image:
@@ -872,12 +875,12 @@
 .stk-deco-stage-img {
   position: relative;
   z-index: 2;
-  max-width: 112px;
-  max-height: 112px;
+  max-width: 82%;
+  max-height: 88%;
   width: auto;
   height: auto;
   object-fit: contain;
-  filter: drop-shadow(0 5px 9px rgba(80, 50, 20, 0.22));
+  filter: drop-shadow(0 5px 10px rgba(80, 50, 20, 0.22));
   animation:
     pop-in 0.4s var(--spring) 0.04s backwards,
     stk-bob 3.1s ease-in-out 0.48s infinite alternate;
@@ -953,4 +956,397 @@
 .stk-deco-tip-note svg {
   flex: none;
   color: var(--accent);
+}
+
+/* ==========================================================================
+   贴纸搜索框 + 空态 + 内联改名分类编辑器 + 常客足迹
+   ========================================================================== */
+
+/* ---------- 贴纸库搜索框 ---------- */
+.stk-page .stk-search-wrap {
+  margin: 0 16px 10px;
+  height: 38px;
+  padding: 0 10px 0 12px;
+  border-radius: 19px;
+  background: rgba(255, 253, 248, 0.94);
+  border: 1.2px solid rgba(226, 211, 190, 0.92);
+  box-shadow:
+    inset 0 1px 2px rgba(90, 58, 28, 0.04),
+    0 1px 4px rgba(90, 58, 28, 0.04);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  transition:
+    border-color 0.2s,
+    box-shadow 0.2s,
+    background-color 0.2s;
+}
+
+.stk-page .stk-search-wrap:focus-within {
+  background: #fffdf9;
+  border-color: rgba(229, 143, 107, 0.72);
+  box-shadow:
+    0 0 0 3px rgba(229, 143, 107, 0.14),
+    0 2px 6px rgba(120, 70, 30, 0.06);
+}
+
+.stk-page .stk-search-ic {
+  flex: none;
+  color: #a48e7a;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.stk-page .stk-search-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font-size: 13.5px;
+  color: var(--ink);
+}
+
+.stk-page .stk-search-input::placeholder {
+  color: #b09b87;
+}
+
+.stk-page .stk-search-input::-webkit-search-cancel-button,
+.stk-page .stk-search-input::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.stk-page .stk-search-clear {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgba(125, 103, 86, 0.12);
+  color: #7d6756;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    transform 0.18s var(--spring),
+    background-color 0.18s;
+}
+
+.stk-page .stk-search-clear:active {
+  transform: scale(0.86);
+}
+
+/* ---------- 搜索/筛选空态 ---------- */
+.stk-page .stk-empty-search {
+  margin: 8px 16px 16px;
+  padding: 26px 18px 22px;
+  border-radius: 22px;
+  background: linear-gradient(155deg, #fffdf9 0%, #f8efe1 100%);
+  border: 1.2px dashed rgba(214, 193, 166, 0.9);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+}
+
+.stk-page .stk-empty-ic {
+  width: 50px;
+  height: 50px;
+  border-radius: 17px;
+  background: rgba(229, 143, 107, 0.12);
+  color: #c2704d;
+  display: grid;
+  place-items: center;
+  margin-bottom: 4px;
+}
+
+.stk-page .stk-empty-search b {
+  font-size: 15px;
+  color: var(--ink);
+  word-break: break-word;
+}
+
+.stk-page .stk-empty-search span {
+  font-size: 12.8px;
+  color: var(--sub);
+  line-height: 1.5;
+}
+
+.stk-page .stk-empty-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.stk-page .stk-empty-btn {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 16px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 12.8px;
+  font-weight: 700;
+  box-shadow: 0 2px 7px rgba(229, 143, 107, 0.3);
+  transition: transform 0.2s var(--spring);
+}
+
+.stk-page .stk-empty-btn.ghost {
+  background: #fffdf8;
+  color: #725c4b;
+  border: 1px solid #e3d3bc;
+  box-shadow: none;
+}
+
+.stk-page .stk-empty-btn:active {
+  transform: scale(0.93);
+}
+
+/* ---------- 详情卡名称胶囊可编辑态 + 内联编辑器 ---------- */
+.stk-meta-pill.name.editable {
+  cursor: pointer;
+  padding: 0 9px 0 10px;
+  transition:
+    transform 0.18s var(--spring),
+    border-color 0.2s,
+    background-color 0.2s;
+}
+
+.stk-meta-pill.name.editable:active {
+  transform: scale(0.94);
+}
+
+.stk-meta-pill.name.editable:hover,
+.stk-meta-pill.name.editable:focus-visible {
+  border-color: rgba(229, 143, 107, 0.65);
+  background: #fffaf2;
+  outline: none;
+}
+
+.stk-meta-edit-ic {
+  color: #b4785a;
+  opacity: 0.82;
+  flex: none;
+}
+
+.stk-meta-editor {
+  width: 100%;
+  margin-top: 2px;
+  padding: 10px 11px 9px;
+  border-radius: 18px;
+  background: #fffdf8;
+  border: 1.2px solid rgba(229, 143, 107, 0.42);
+  box-shadow:
+    0 5px 16px rgba(90, 56, 24, 0.08),
+    inset 0 1px 0 #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stk-meta-input-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 12px;
+  background: #fbf4e9;
+  border: 1px solid #e5d5bf;
+  transition: border-color 0.2s;
+}
+
+.stk-meta-input-row:focus-within {
+  border-color: var(--accent);
+  background: #fffaf2;
+}
+
+.stk-meta-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.stk-meta-input::placeholder {
+  font-weight: 500;
+  color: #b09b87;
+}
+
+.stk-meta-count {
+  flex: none;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--sub);
+}
+
+.stk-meta-cats {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  padding: 1px 1px 2px;
+}
+
+.stk-meta-cats::-webkit-scrollbar {
+  display: none;
+}
+
+.stk-meta-cat {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 14px;
+  background: #f6ede0;
+  border: 1px solid #e4d4be;
+  color: #6d5747;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    transform 0.18s var(--spring),
+    background-color 0.18s,
+    border-color 0.18s,
+    color 0.18s;
+}
+
+.stk-meta-cat:active {
+  transform: scale(0.92);
+}
+
+.stk-meta-cat.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  box-shadow: 0 2px 6px rgba(229, 143, 107, 0.32);
+}
+
+.stk-meta-editor-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed rgba(222, 206, 184, 0.75);
+}
+
+.stk-meta-editor-hint {
+  font-size: 11.2px;
+  color: var(--sub);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stk-meta-editor-btns {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ---------- 常客足迹（跨手账页出镜记录） ---------- */
+.stk-footprint {
+  margin: 0 2px 12px;
+  padding: 9px 12px 10px;
+  border-radius: 16px;
+  background: rgba(255, 253, 248, 0.88);
+  border: 1px solid rgba(226, 211, 190, 0.85);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 2px 8px rgba(85, 52, 22, 0.04);
+}
+
+.stk-footprint-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 7px;
+}
+
+.stk-footprint-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.8px;
+  font-weight: 700;
+  color: #8f745e;
+  letter-spacing: 0.25px;
+}
+
+.stk-footprint-title i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.stk-footprint-list {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.stk-footprint-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 26px;
+  padding: 0 8px 0 10px;
+  border-radius: 13px;
+  background: #fff5e8;
+  border: 1px solid rgba(229, 143, 107, 0.34);
+  color: #a45b3b;
+  font-size: 11.8px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  transition:
+    transform 0.18s var(--spring),
+    background-color 0.18s,
+    border-color 0.18s;
+}
+
+.stk-footprint-pill:active {
+  transform: scale(0.92);
+}
+
+.stk-footprint-pill:hover,
+.stk-footprint-pill:focus-visible {
+  background: #ffebd6;
+  border-color: rgba(229, 143, 107, 0.62);
+  outline: none;
+}
+
+.stk-footprint-pill svg {
+  opacity: 0.7;
+}
+
+.stk-footprint-more {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 13px;
+  background: rgba(125, 103, 86, 0.1);
+  color: #7d6756;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
