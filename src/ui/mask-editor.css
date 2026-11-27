@@ -1,4 +1,4 @@
-/* ---------- 抠图手动修边器 (MaskEditor) ---------- */
+/* ---------- 抠图智能修补器 (MaskEditor) ---------- */
 
 .mask-editor {
   position: fixed;
@@ -79,6 +79,24 @@
   user-select: none;
 }
 
+.me-stage-wrap.preview-inspect {
+  background-color: #1f2126;
+  background-image:
+    linear-gradient(45deg, #2c2f36 25%, transparent 25%),
+    linear-gradient(-45deg, #2c2f36 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #2c2f36 75%),
+    linear-gradient(-45deg, transparent 75%, #2c2f36 75%);
+  background-size: 20px 20px;
+  background-position:
+    0 0,
+    0 10px,
+    10px -10px,
+    -10px 0;
+  box-shadow:
+    inset 0 0 0 1.5px rgba(255, 255, 255, 0.1),
+    inset 0 2px 12px rgba(0, 0, 0, 0.35);
+}
+
 .me-stage-wrap.preview-outline {
   background-color: #fffaf2;
   background-image:
@@ -94,11 +112,15 @@
   cursor: crosshair;
 }
 
-.me-canvas.blob-mode {
-  cursor: pointer;
+.me-canvas.pan-ready {
+  cursor: grab;
 }
 
-/* ---------- 舞台顶部悬浮胶贴胶囊栏 ---------- */
+.me-canvas.panning {
+  cursor: grabbing;
+}
+
+/* ---------- 舞台顶部悬浮胶囊栏 ---------- */
 .me-hud-top {
   position: absolute;
   top: 10px;
@@ -108,7 +130,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   pointer-events: none;
 }
 
@@ -118,20 +140,21 @@
   align-items: center;
   padding: 2.5px;
   border-radius: 16px;
-  background: rgba(255, 250, 242, 0.92);
+  background: rgba(255, 250, 242, 0.93);
   border: 1px solid rgba(220, 204, 184, 0.95);
-  box-shadow: 0 3px 10px rgba(80, 50, 20, 0.1);
+  box-shadow: 0 3px 10px rgba(80, 50, 20, 0.12);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
 }
 
 .me-view-pill button {
   height: 27px;
-  padding: 0 10px;
+  padding: 0 8.5px;
   border-radius: 13px;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
   color: #7d6756;
+  white-space: nowrap;
   transition:
     background-color 0.18s,
     color 0.18s,
@@ -151,7 +174,7 @@
 .me-hud-right {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   pointer-events: none;
 }
 
@@ -161,16 +184,17 @@
   align-items: center;
   gap: 4px;
   height: 32px;
-  padding: 0 10px;
+  padding: 0 9px;
   border-radius: 16px;
-  background: rgba(255, 250, 242, 0.92);
+  background: rgba(255, 250, 242, 0.93);
   border: 1px solid rgba(220, 204, 184, 0.95);
-  box-shadow: 0 3px 10px rgba(80, 50, 20, 0.1);
+  box-shadow: 0 3px 10px rgba(80, 50, 20, 0.12);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
   color: #7d6756;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
   transition:
     transform 0.18s var(--spring),
@@ -188,7 +212,7 @@
   color: #fff;
 }
 
-/* ---------- 悬浮放大镜 (Loupe) ---------- */
+/* ---------- 悬浮放大镜 (Loupe, 仅精修模式) ---------- */
 .me-loupe {
   position: absolute;
   left: 0;
@@ -239,14 +263,98 @@
 }
 
 .me-loupe-tag.erase {
-  background: rgba(212, 95, 76, 0.88);
+  background: rgba(212, 95, 76, 0.9);
 }
 
 .me-loupe-tag.restore {
-  background: rgba(78, 158, 139, 0.9);
+  background: rgba(63, 156, 136, 0.92);
 }
 
-/* ---------- 舞台底部轻提示条 ---------- */
+/* ---------- 圈选浮动切换胶囊栏 ---------- */
+.me-lasso-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100% - 16px);
+  padding: 4px;
+  border-radius: 18px;
+  background: rgba(255, 250, 242, 0.96);
+  border: 1px solid rgba(220, 204, 184, 0.96);
+  box-shadow: 0 6px 20px rgba(58, 38, 22, 0.22);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  animation: me-bar-pop 0.22s var(--spring) backwards;
+}
+
+@keyframes me-bar-pop {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(8px) scale(0.94);
+  }
+}
+
+.me-lasso-btn {
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 14px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #6f5a49;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  transition:
+    transform 0.16s var(--spring),
+    background-color 0.16s,
+    color 0.16s;
+}
+
+.me-lasso-btn:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+.me-lasso-btn.on {
+  background: var(--ink);
+  color: #fffaf2;
+  font-weight: 700;
+}
+
+.me-lasso-btn.ai {
+  color: #b86441;
+  background: rgba(229, 143, 107, 0.14);
+}
+
+.me-lasso-btn.ai.on {
+  background: var(--accent);
+  color: #fff;
+}
+
+.me-lasso-btn:disabled {
+  opacity: 0.55;
+}
+
+.me-lasso-close {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #8c7664;
+  margin-left: 1px;
+}
+
+.me-lasso-close:active {
+  background: rgba(74, 56, 44, 0.08);
+}
+
+/* ---------- 舞台底部轻提示 / 计算中微光条 ---------- */
 .me-stage-tip {
   position: absolute;
   left: 50%;
@@ -256,7 +364,7 @@
   max-width: calc(100% - 24px);
   padding: 5px 12px;
   border-radius: 14px;
-  background: rgba(74, 56, 44, 0.78);
+  background: rgba(44, 34, 28, 0.8);
   color: #fffaf2;
   font-size: 12px;
   font-weight: 500;
@@ -266,7 +374,47 @@
   pointer-events: none;
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
-  animation: fade 0.24s ease-out;
+  animation: fade 0.22s ease-out;
+}
+
+.me-solving-pill {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 13px;
+  border-radius: 15px;
+  background: rgba(44, 34, 28, 0.86);
+  color: #fffaf2;
+  font-size: 12px;
+  font-weight: 600;
+  pointer-events: none;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.me-solving-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #f5b855;
+  animation: me-shimmer 0.75s ease-in-out infinite;
+}
+
+@keyframes me-shimmer {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.8);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.2);
+  }
 }
 
 /* ---------- 底部操作坞 ---------- */
@@ -282,10 +430,10 @@
   gap: 9px;
 }
 
-/* 主模式切换：擦除 / 恢复 / 区块 */
+/* 主模式切换：智能抠除 / 智能补回 / 涂抹修边 / 圈选 */
 .me-tool-seg {
   display: flex;
-  gap: 4px;
+  gap: 3px;
   background: #f1e5d3;
   border-radius: 15px;
   padding: 3px;
@@ -293,15 +441,18 @@
 
 .me-tool-seg button {
   flex: 1;
+  min-width: 0;
   height: 36px;
+  padding: 0 4px;
   border-radius: 12px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  font-size: 13.5px;
+  gap: 4px;
+  font-size: 12.5px;
   font-weight: 600;
   color: #7d6756;
+  white-space: nowrap;
   transition:
     transform 0.18s var(--spring),
     background-color 0.18s,
@@ -325,10 +476,14 @@
 }
 
 .me-tool-seg button.on.restore-tab svg {
-  color: #49a08d;
+  color: #3f9c88;
 }
 
-.me-tool-seg button.on.blob-tab svg {
+.me-tool-seg button.on.refine-tab svg {
+  color: #d9922b;
+}
+
+.me-tool-seg button.on.region-tab svg {
   color: var(--accent);
 }
 
@@ -336,13 +491,13 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  border-radius: 9px;
-  background: rgba(229, 143, 107, 0.18);
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: rgba(229, 143, 107, 0.2);
   color: #b86441;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -359,12 +514,54 @@
   align-items: center;
 }
 
-/* 画笔粗细：细 / 中 / 粗 + 丝滑滑块 */
 .me-brush-row {
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
+}
+
+/* 智能 ✦ / 精修 子模式胶囊 */
+.me-mode-toggle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  padding: 2.5px;
+  border-radius: 12px;
+  background: #f1e5d3;
+  border: 1px solid rgba(213, 195, 173, 0.7);
+}
+
+.me-mode-toggle button {
+  height: 29px;
+  padding: 0 8px;
+  border-radius: 9.5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #7d6756;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  transition:
+    background-color 0.16s,
+    color 0.16s,
+    transform 0.16s var(--spring);
+}
+
+.me-mode-toggle button:active {
+  transform: scale(0.93);
+}
+
+.me-mode-toggle button.on {
+  background: #fff;
+  color: var(--ink);
+  font-weight: 700;
+  box-shadow: 0 1px 3px rgba(80, 50, 20, 0.12);
+}
+
+.me-mode-toggle button.on.smart-on {
+  color: #c2623c;
 }
 
 .me-size-presets {
@@ -376,16 +573,17 @@
 
 .me-size-btn {
   height: 34px;
-  padding: 0 9px;
+  padding: 0 8.5px;
   border-radius: 11px;
   border: 1.5px solid var(--line);
   background: #fff;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-size: 12.5px;
+  gap: 4px;
+  font-size: 12px;
   font-weight: 600;
   color: #7d6756;
+  white-space: nowrap;
   transition:
     transform 0.18s var(--spring),
     border-color 0.18s,
@@ -417,9 +615,37 @@
   opacity: 1;
 }
 
+.me-inline-hint {
+  flex: 1;
+  min-width: 0;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #8c7664;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: right;
+}
+
+.me-region-hint {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 12px;
+  background: #fbf3e8;
+  border: 1px dashed #d5c3ad;
+  font-size: 12px;
+  font-weight: 500;
+  color: #7d6756;
+}
+
 .me-slider-wrap {
   flex: 1;
-  min-width: 72px;
+  min-width: 58px;
   display: flex;
   align-items: center;
   padding: 0 2px;
@@ -475,7 +701,7 @@
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   overflow-x: auto;
   padding: 2px 1px;
   scrollbar-width: none;
@@ -493,7 +719,7 @@
   border: 1.5px dashed #d5c3ad;
   background: #fbf3e8;
   color: #7d6756;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
   display: inline-flex;
   align-items: center;
@@ -568,14 +794,18 @@
 @media (prefers-reduced-motion: reduce) {
   .mask-editor,
   .mask-editor.closing,
-  .me-stage-tip {
+  .me-stage-tip,
+  .me-lasso-bar,
+  .me-solving-dot {
     animation: none !important;
   }
   .me-view-pill button,
   .me-mini-pill,
   .me-tool-seg button,
+  .me-mode-toggle button,
   .me-size-btn,
   .me-blob-chip,
+  .me-lasso-btn,
   .me-act-btn {
     transition: none !important;
   }

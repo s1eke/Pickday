@@ -1,32 +1,42 @@
-// 抠图管线：照片 → 原生 ML Kit 或双阶段 Letterbox 分割 → 中心先验多区块筛选 → O(N) 彩色引导滤波 & 前景去杂色 → 贴纸
+// 抠图管线：照片 → 原生 ML Kit（保留高清 ≤1024px）或双阶段 Letterbox 分割（TRACER-TE3 / HD IS-Net）
+// → 双阈值滞后多区块筛选 → Worker 离线程 6 阶段 2nd-Pass 精细化（Auto-Trimap + 2-Pass 引导滤波 + 色线 Matting + 5 层金字塔去杂色）
+// → 精确 2D EDT SDF 模切白边贴纸
 import { nativeSubjectMask } from '../lib/native-cutout'
 import { isNative } from '../lib/platform'
-import { segment } from './client'
+import { type SegModelSpec, getSegSpec, segment } from './client'
 import {
   type CandidateBlob,
   type LetterboxSpec,
-  type NormMode,
+  type RefineBox,
   blendCropMaskIntoFull,
   computeLetterbox,
   computeMaskDims,
-  decontaminateForegroundRgba,
   evaluateMaskQuality,
   extractCandidateBlobs,
   fillLetterboxPaddingRgba,
-  guidedFilterRgb,
   measureMaskBounds,
   planSecondPassCrop,
+  refineCutoutGlobal,
+  renderEdtStickerBorder,
   resizeFloatMask,
   rgbaToNchwTensor,
   scaleBoxToPhoto,
   unpadLetterboxMask,
 } from './mask-refine'
-import { SEG_INPUT_SIZE, SEG_NORM_MODE } from './seg-engine'
+import { refineGlobalOffThread } from './mask-worker-client'
+import { SEG_INPUT_SIZE } from './seg-engine'
 
 export type { CandidateBlob }
 
-/** 原图长宽比下的工作软蒙版长边尺寸（与 MaskEditor 交互编辑分辨率对齐） */
-const MASK_MAX_SIDE = 448
+/** 原图长宽比下的工作软蒙版长边尺寸（提升至 768，完整保留 Pass-2 高清细节与 WYSIWYG 边缘） */
+const MASK_MAX_SIDE = 768
+
+const FALLBACK_SEG_SPEC: SegModelSpec = {
+  mode: 'standard',
+  inputSize: SEG_INPUT_SIZE,
+  mean: [0.485, 0.456, 0.406],
+  std: [0.229, 0.224, 0.225],
+}
 
 export type StickerStyle = 'outline' | 'clean' | 'polaroid'
 
@@ -46,7 +56,7 @@ export interface CutoutResult {
   coverage: number
   /** 是否找到了像样的主体 */
   ok: boolean
-  /** 供 MaskEditor 手动修补与 recognize 前景聚焦使用的原图比例软蒙版 (0..1, length = maskW * maskH) */
+  /** 供 MaskEditor WYSIWYG 修补与 recognize 前景聚焦使用的精修后软蒙版 (0..1, length = maskW * maskH) */
   rawMask?: Float32Array
   maskW?: number
   maskH?: number
@@ -120,15 +130,27 @@ export async function decodePhoto(blob: Blob, maxSide = 1280): Promise<HTMLCanva
   return c
 }
 
+async function resolveSegSpec(): Promise<SegModelSpec> {
+  try {
+    const spec = await getSegSpec()
+    if (spec && spec.inputSize > 0 && spec.mean?.length === 3 && spec.std?.length === 3) {
+      return spec
+    }
+  } catch {
+    // fallback to standard spec
+  }
+  return FALLBACK_SEG_SPEC
+}
+
 /**
- * 保持长宽比将原图指定区域绘制到 size x size 正方形，四周做边缘像素延拓补齐后转为 NCHW 张量
+ * 保持长宽比将原图指定区域绘制到 spec.inputSize 正方形，边缘延拓补齐后按模型 mean/std 转为 NCHW 张量
  */
 function toLetterboxSegTensor(
   src: HTMLCanvasElement,
   crop: Box,
-  size: number,
-  mode: NormMode,
+  segSpec: SegModelSpec,
 ): { tensor: Float32Array; spec: LetterboxSpec } {
+  const size = segSpec.inputSize
   const spec = computeLetterbox(crop.w, crop.h, size)
   const c = makeCanvas(size, size)
   const ctx = c.getContext('2d', { willReadFrequently: true })!
@@ -137,43 +159,92 @@ function toLetterboxSegTensor(
   const imgData = ctx.getImageData(0, 0, size, size)
   fillLetterboxPaddingRgba(imgData.data, spec)
   return {
-    tensor: rgbaToNchwTensor(imgData.data, size, mode),
+    tensor: rgbaToNchwTensor(imgData.data, size, size, segSpec.mean, segSpec.std),
     spec,
   }
 }
 
-/**
- * 交互式快速重生成抠图（供 MaskEditor 涂抹修补或点选区块后毫秒级重建贴纸）：
- * - 上采样软蒙版至原图主体窗口
- * - 当 snapEdges !== false 时执行 O(N) 3x3 协方差 RGB 彩色引导滤波，使蒙版边缘吸附真实色彩边界
- * - 对半透明边缘像素执行前景颜色去杂色（消除白边贴纸内部的暗色/杂色光晕环）
- */
-export function rebuildCutoutFromMask(
+/** 将原图高清主体窗口精修后的 alpha 映射回 maskW x maskH 软蒙版（实现与 MaskEditor 100% WYSIWYG 对齐） */
+function projectRefinedWindowToMask(
+  baseMask: Float32Array,
+  maskW: number,
+  maskH: number,
+  photoW: number,
+  photoH: number,
+  winX0: number,
+  winY0: number,
+  winW: number,
+  winH: number,
+  refinedWinAlpha: Float32Array,
+): Float32Array {
+  const out = new Float32Array(baseMask)
+  const mx0 = Math.max(0, Math.floor((winX0 / photoW) * maskW))
+  const my0 = Math.max(0, Math.floor((winY0 / photoH) * maskH))
+  const mx1 = Math.min(maskW, Math.ceil(((winX0 + winW) / photoW) * maskW))
+  const my1 = Math.min(maskH, Math.ceil(((winY0 + winH) / photoH) * maskH))
+
+  for (let my = my0; my < my1; my++) {
+    const py = ((my + 0.5) / maskH) * photoH - winY0
+    if (py < 0 || py >= winH) continue
+    const sy = Math.min(winH - 1, Math.max(0, py - 0.5))
+    const y0 = Math.floor(sy)
+    const y1 = Math.min(winH - 1, y0 + 1)
+    const wy = sy - y0
+    const r0 = y0 * winW
+    const r1 = y1 * winW
+    const dstRow = my * maskW
+    for (let mx = mx0; mx < mx1; mx++) {
+      const px = ((mx + 0.5) / maskW) * photoW - winX0
+      if (px < 0 || px >= winW) continue
+      const sx = Math.min(winW - 1, Math.max(0, px - 0.5))
+      const x0 = Math.floor(sx)
+      const x1 = Math.min(winW - 1, x0 + 1)
+      const wx = sx - x0
+      const v =
+        (refinedWinAlpha[r0 + x0] * (1 - wx) + refinedWinAlpha[r0 + x1] * wx) * (1 - wy) +
+        (refinedWinAlpha[r1 + x0] * (1 - wx) + refinedWinAlpha[r1 + x1] * wx) * wy
+      out[dstRow + mx] = v <= 0 ? 0 : v >= 1 ? 1 : v
+    }
+  }
+  return out
+}
+
+interface PreparedCutoutWindow {
+  cleanMask: Float32Array
+  box: Box
+  coverage: number
+  winX0: number
+  winY0: number
+  winW: number
+  winH: number
+  winCanvas: HTMLCanvasElement
+  winCtx: CanvasRenderingContext2D
+  winImg: ImageData
+  upsampledAlpha: Float32Array
+}
+
+function prepareCutoutWindow(
   photo: HTMLCanvasElement,
   editedMask: Float32Array,
   maskW: number,
   maskH: number,
-  blobs?: CandidateBlob[],
-  snapEdges = true,
-): DetailedCutoutResult {
+): PreparedCutoutWindow | { fallback: DetailedCutoutResult } {
   const n = maskW * maskH
   const cleanMask = new Float32Array(n)
   const len = Math.min(n, editedMask.length)
   for (let i = 0; i < len; i++) {
     const v = editedMask[i]
-    cleanMask[i] = v <= 0 ? 0 : v >= 1 ? 1 : v
+    cleanMask[i] = Number.isFinite(v) ? (v <= 0 ? 0 : v >= 1 ? 1 : v) : 0
   }
 
-  const bounds = measureMaskBounds(cleanMask, maskW, maskH, 0.06)
-  const ok = bounds.hasForeground && bounds.coverage > 0.003
+  const bounds = measureMaskBounds(cleanMask, maskW, maskH, 0.05)
+  const ok = bounds.hasForeground && bounds.coverage > 0.0025
   if (!ok) {
-    return createFallbackCutoutResult(photo, cleanMask, maskW, maskH, blobs ?? [], bounds.coverage)
+    return { fallback: createFallbackCutoutResult(photo, cleanMask, maskW, maskH, [], bounds.coverage) }
   }
 
   const box = scaleBoxToPhoto(bounds.box, maskW, maskH, photo.width, photo.height)
-  const guideRadius = Math.max(4, Math.min(8, Math.round(Math.max(box.w, box.h) * 0.008)))
-  // 向四周多取一圈上下文像素，确保引导滤波与局部背景色估计都能采样到主体紧邻的真实背景
-  const ctxPad = guideRadius * 2 + 10
+  const ctxPad = Math.max(24, Math.min(48, Math.round(Math.max(box.w, box.h) * 0.032)))
   const winX0 = Math.max(0, box.x - ctxPad)
   const winY0 = Math.max(0, box.y - ctxPad)
   const winX1 = Math.min(photo.width, box.x + box.w + ctxPad)
@@ -187,7 +258,6 @@ export function rebuildCutoutFromMask(
   winCtx.drawImage(photo, winX0, winY0, winW, winH, 0, 0, winW, winH)
   const winImg = winCtx.getImageData(0, 0, winW, winH)
 
-  // 将 maskW x maskH 软蒙版对应的子窗口双线性上采样到高清局部窗口 winW x winH
   const maskSubBox = {
     x: (winX0 / photo.width) * maskW,
     y: (winY0 / photo.height) * maskH,
@@ -196,56 +266,160 @@ export function rebuildCutoutFromMask(
   }
   const upsampledAlpha = resizeFloatMask(cleanMask, maskW, maskH, winW, winH, maskSubBox)
 
-  const refinedAlpha = snapEdges
-    ? guidedFilterRgb(winImg.data, upsampledAlpha, winW, winH, guideRadius, 1e-3)
-    : upsampledAlpha
+  return {
+    cleanMask,
+    box,
+    coverage: bounds.coverage,
+    winX0,
+    winY0,
+    winW,
+    winH,
+    winCanvas,
+    winCtx,
+    winImg,
+    upsampledAlpha,
+  }
+}
 
-  decontaminateForegroundRgba(winImg.data, refinedAlpha, winW, winH, guideRadius + 4)
+function finalizeCutoutWindow(
+  photo: HTMLCanvasElement,
+  prep: PreparedCutoutWindow,
+  refinedAlpha: Float32Array,
+  refinedRgba: Uint8ClampedArray | undefined,
+  maskW: number,
+  maskH: number,
+  blobs: CandidateBlob[] | undefined,
+  snapEdges: boolean,
+): DetailedCutoutResult {
+  const { cleanMask, winX0, winY0, winW, winH, winCanvas, winCtx, winImg } = prep
+  if (refinedRgba && refinedRgba.length === winImg.data.length) {
+    winImg.data.set(refinedRgba)
+  }
   winCtx.putImageData(winImg, 0, 0)
 
-  // 按精细化后的真实非透明边界微调裁剪框到 box
-  const cut = makeCanvas(box.w, box.h)
+  // 按精修后的真实非透明区域微调裁剪框
+  const winBounds = measureMaskBounds(refinedAlpha, winW, winH, 0.04)
+  if (!winBounds.hasForeground) {
+    return createFallbackCutoutResult(photo, cleanMask, maskW, maskH, blobs ?? [], 0)
+  }
+
+  const padPx = 2
+  const cx0 = Math.max(0, winBounds.box.x - padPx)
+  const cy0 = Math.max(0, winBounds.box.y - padPx)
+  const cx1 = Math.min(winW, winBounds.box.x + winBounds.box.w + padPx)
+  const cy1 = Math.min(winH, winBounds.box.y + winBounds.box.h + padPx)
+  const finalBox: Box = {
+    x: winX0 + cx0,
+    y: winY0 + cy0,
+    w: Math.max(1, cx1 - cx0),
+    h: Math.max(1, cy1 - cy0),
+  }
+
+  const cut = makeCanvas(finalBox.w, finalBox.h)
   const cutCtx = cut.getContext('2d')!
-  cutCtx.drawImage(winCanvas, box.x - winX0, box.y - winY0, box.w, box.h, 0, 0, box.w, box.h)
+  cutCtx.drawImage(winCanvas, cx0, cy0, finalBox.w, finalBox.h, 0, 0, finalBox.w, finalBox.h)
+
+  // 若运行了自动 2nd-Pass 边缘吸附，将精修后的高清 alpha 写回 rawMask，保证 MaskEditor 打开即见 WYSIWYG 效果
+  const finalMask = snapEdges
+    ? projectRefinedWindowToMask(cleanMask, maskW, maskH, photo.width, photo.height, winX0, winY0, winW, winH, refinedAlpha)
+    : cleanMask
+
+  let solid = 0
+  for (let i = 0; i < finalMask.length; i++) if (finalMask[i] > 0.45) solid++
+  const coverage = finalMask.length > 0 ? solid / finalMask.length : prep.coverage
 
   return {
     cut,
-    box,
-    coverage: bounds.coverage,
-    ok: true,
-    rawMask: cleanMask,
+    box: finalBox,
+    coverage,
+    ok: coverage > 0.002,
+    rawMask: finalMask,
     maskW,
     maskH,
     blobs: blobs ?? [],
   }
 }
 
+/**
+ * 同步快速重生成抠图（供 MaskEditor 完成应用或同步场景调用）：
+ * - 当 snapEdges === false（MaskEditor 确认应用）：跳过全局引导滤波，仅运行 5 层金字塔去杂色 + 精确裁切，100% 保留用户精修边缘！
+ * - 当 snapEdges === true：运行完整 2nd-Pass 精修并将精修结果回写至 rawMask。
+ */
+export function rebuildCutoutFromMask(
+  photo: HTMLCanvasElement,
+  editedMask: Float32Array,
+  maskW: number,
+  maskH: number,
+  blobs?: CandidateBlob[],
+  snapEdges = true,
+): DetailedCutoutResult {
+  const prep = prepareCutoutWindow(photo, editedMask, maskW, maskH)
+  if ('fallback' in prep) {
+    return { ...prep.fallback, blobs: blobs ?? [] }
+  }
+  const refined = refineCutoutGlobal(prep.winImg.data, prep.upsampledAlpha, prep.winW, prep.winH, {
+    cleanTopology: snapEdges,
+    snapEdges,
+    decontaminate: true,
+  })
+  return finalizeCutoutWindow(photo, prep, refined.alpha, refined.rgba, maskW, maskH, blobs, snapEdges)
+}
+
+/** 异步离线程版 2nd-Pass 重建（供 cutout() 自动管线使用，不阻塞 UI 动画） */
+async function rebuildCutoutFromMaskAsync(
+  photo: HTMLCanvasElement,
+  editedMask: Float32Array,
+  maskW: number,
+  maskH: number,
+  blobs?: CandidateBlob[],
+  snapEdges = true,
+): Promise<DetailedCutoutResult> {
+  const prep = prepareCutoutWindow(photo, editedMask, maskW, maskH)
+  if ('fallback' in prep) {
+    return { ...prep.fallback, blobs: blobs ?? [] }
+  }
+  const refined = await refineGlobalOffThread(prep.winImg.data, prep.upsampledAlpha, prep.winW, prep.winH, {
+    cleanTopology: snapEdges,
+    snapEdges,
+    decontaminate: true,
+  })
+  return finalizeCutoutWindow(photo, prep, refined.alpha, refined.rgba, maskW, maskH, blobs, snapEdges)
+}
+
 export async function cutout(photo: HTMLCanvasElement): Promise<DetailedCutoutResult> {
   const { maskW, maskH } = computeMaskDims(photo.width, photo.height, MASK_MAX_SIDE)
 
-  // 1. Android 原生壳内优先尝试 Google ML Kit Subject Segmentation（走硬件 NPU/GPU，失败无缝回退）
+  // 1. Android 原生壳内优先尝试 Google ML Kit Subject Segmentation（保留原生 ≤1024px 高清蒙版，绝不降采样回 448px）
   if (isNative) {
     const nativeRes = await nativeSubjectMask(photo)
     if (nativeRes) {
-      const rawMask = resizeFloatMask(nativeRes.mask, nativeRes.width, nativeRes.height, maskW, maskH)
-      const quality = evaluateMaskQuality(rawMask, maskW, maskH)
-      const { blobs, filteredMask } = extractCandidateBlobs(rawMask, maskW, maskH)
+      let nMask = nativeRes.mask
+      let nW = nativeRes.width
+      let nH = nativeRes.height
+      if (Math.max(nW, nH) > 1024) {
+        const capped = computeMaskDims(nW, nH, 1024)
+        nMask = resizeFloatMask(nMask, nW, nH, capped.maskW, capped.maskH)
+        nW = capped.maskW
+        nH = capped.maskH
+      }
+      const quality = evaluateMaskQuality(nMask, nW, nH)
+      const { blobs, filteredMask } = extractCandidateBlobs(nMask, nW, nH)
       if (quality.ok && blobs.length > 0) {
-        const built = rebuildCutoutFromMask(photo, filteredMask, maskW, maskH, blobs, true)
+        const built = await rebuildCutoutFromMaskAsync(photo, filteredMask, nW, nH, blobs, true)
         if (built.ok) return built
       }
       // 若原生模型未检出有效主体，继续尝试端侧 ONNX 兜底以防极小静物漏检
     }
   }
 
-  // 2. Web Worker ONNX 分割：第一遍全图保持长宽比 Letterbox 推理
+  // 2. Web Worker ONNX 分割：动态读取当前模型规格（标准 TRACER-TE3 384 或高清 IS-Net 512）
+  const segSpec = await resolveSegSpec()
   const fullBox: Box = { x: 0, y: 0, w: photo.width, h: photo.height }
-  const pass1 = toLetterboxSegTensor(photo, fullBox, SEG_INPUT_SIZE, SEG_NORM_MODE)
-  const seg1 = await segment(pass1.tensor, SEG_INPUT_SIZE)
+  const pass1 = toLetterboxSegTensor(photo, fullBox, segSpec)
+  const seg1 = await segment(pass1.tensor, segSpec.inputSize)
   let rawMask = unpadLetterboxMask(seg1.mask, pass1.spec, maskW, maskH)
 
   const quality1 = evaluateMaskQuality(rawMask, maskW, maskH)
-  // 若四周边框占满（桌面/白墙背景）或全图大面积涂满，直接走拍立得兜底
   if (quality1.reason === 'border_wall' || quality1.reason === 'too_large') {
     const { blobs } = extractCandidateBlobs(rawMask, maskW, maskH)
     return createFallbackCutoutResult(photo, rawMask, maskW, maskH, blobs, quality1.coverage)
@@ -254,14 +428,14 @@ export async function cutout(photo: HTMLCanvasElement): Promise<DetailedCutoutRe
   const pass1Extracted = extractCandidateBlobs(rawMask, maskW, maskH)
   const bounds1 = measureMaskBounds(pass1Extracted.filteredMask, maskW, maskH)
 
-  // 3. 第二遍 Coarse-to-Fine 局部高清重分割：针对占比 < 40% 且未撑满画幅的中小主体，在 1280px 原图上外扩 22% 局部精修
+  // 3. 第二遍 Coarse-to-Fine 局部高清重分割：放宽触发条件（coverage < 0.65 且主体长边 < 85%），并直接融合进 768px 高清工作蒙版
   if (bounds1.hasForeground && quality1.fgTopDecile >= 0.36) {
     const photoBox1 = scaleBoxToPhoto(bounds1.box, maskW, maskH, photo.width, photo.height)
     const cropBox = planSecondPassCrop(photo.width, photo.height, photoBox1, bounds1.coverage, 0.22)
     if (cropBox) {
       try {
-        const pass2 = toLetterboxSegTensor(photo, cropBox, SEG_INPUT_SIZE, SEG_NORM_MODE)
-        const seg2 = await segment(pass2.tensor, SEG_INPUT_SIZE)
+        const pass2 = toLetterboxSegTensor(photo, cropBox, segSpec)
+        const seg2 = await segment(pass2.tensor, segSpec.inputSize)
         rawMask = blendCropMaskIntoFull(
           rawMask,
           maskW,
@@ -278,18 +452,122 @@ export async function cutout(photo: HTMLCanvasElement): Promise<DetailedCutoutRe
     }
   }
 
-  // 4. 最终置信度与多连通域检验 + 彩色引导滤波与前景去杂色
+  // 4. 最终置信度与滞后多连通域检验 + Worker 离线程 6 阶段 2nd-Pass 精细化
   const finalQuality = evaluateMaskQuality(rawMask, maskW, maskH)
   const { blobs, filteredMask } = extractCandidateBlobs(rawMask, maskW, maskH)
   if (!finalQuality.ok || blobs.length === 0) {
     return createFallbackCutoutResult(photo, rawMask, maskW, maskH, blobs, finalQuality.coverage)
   }
 
-  const result = rebuildCutoutFromMask(photo, filteredMask, maskW, maskH, blobs, true)
+  const result = await rebuildCutoutFromMaskAsync(photo, filteredMask, maskW, maskH, blobs, true)
   if (!result.ok) {
     return createFallbackCutoutResult(photo, rawMask, maskW, maskH, blobs, finalQuality.coverage)
   }
   return result
+}
+
+/**
+ * 局部框选/圈选 AI 重抠（供 MaskEditor 的「AI重抠」按钮调用）：
+ * - 在用户框选区域外扩 25% 背景上下文后运行当前 ONNX 模型推理
+ * - 严格在局部窗口运行 2nd-Pass 精细化（Auto-Trimap + Guided Filter + Color-Line Matting）
+ * - 将结果按平滑羽化无缝融回 currentMask 内的 roiBox 区域，返回更新后的全图 maskW * maskH 软蒙版
+ */
+export async function runBoxRecut(
+  photo: HTMLCanvasElement,
+  currentMask: Float32Array,
+  maskW: number,
+  maskH: number,
+  roiBox: RefineBox,
+): Promise<Float32Array> {
+  const n = maskW * maskH
+  const out = new Float32Array(n)
+  out.set(currentMask.subarray(0, Math.min(n, currentMask.length)))
+
+  const rx0 = Math.max(0, Math.floor(roiBox.x))
+  const ry0 = Math.max(0, Math.floor(roiBox.y))
+  const rx1 = Math.min(maskW, Math.ceil(roiBox.x + roiBox.w))
+  const ry1 = Math.min(maskH, Math.ceil(roiBox.y + roiBox.h))
+  const rw = rx1 - rx0
+  const rh = ry1 - ry0
+  if (rw < 4 || rh < 4) return out
+
+  // 映射到原图坐标并外扩 ~25% 上下文（最少 36px），让分割模型能看清周边背景
+  const sx = photo.width / maskW
+  const sy = photo.height / maskH
+  const pRoiX0 = rx0 * sx
+  const pRoiY0 = ry0 * sy
+  const pRoiW = rw * sx
+  const pRoiH = rh * sy
+  const pad = Math.max(36, Math.round(Math.max(pRoiW, pRoiH) * 0.25))
+
+  const cropX0 = Math.max(0, Math.floor(pRoiX0 - pad))
+  const cropY0 = Math.max(0, Math.floor(pRoiY0 - pad))
+  const cropX1 = Math.min(photo.width, Math.ceil(pRoiX0 + pRoiW + pad))
+  const cropY1 = Math.min(photo.height, Math.ceil(pRoiY0 + pRoiH + pad))
+  const cropBox: Box = {
+    x: cropX0,
+    y: cropY0,
+    w: Math.max(16, cropX1 - cropX0),
+    h: Math.max(16, cropY1 - cropY0),
+  }
+
+  const segSpec = await resolveSegSpec()
+  const cropTensor = toLetterboxSegTensor(photo, cropBox, segSpec)
+  const seg = await segment(cropTensor.tensor, segSpec.inputSize)
+
+  // 在局部原图分辨率（长边上限 640px 兼顾锐度与速度）运行 2nd-Pass 精细化
+  const refDims = computeMaskDims(cropBox.w, cropBox.h, 640)
+  const cropCoarse = unpadLetterboxMask(seg.mask, cropTensor.spec, refDims.maskW, refDims.maskH)
+
+  const cropCanvas = makeCanvas(refDims.maskW, refDims.maskH)
+  const cctx = cropCanvas.getContext('2d', { willReadFrequently: true })!
+  cctx.imageSmoothingQuality = 'high'
+  cctx.drawImage(photo, cropBox.x, cropBox.y, cropBox.w, cropBox.h, 0, 0, refDims.maskW, refDims.maskH)
+  const cropImg = cctx.getImageData(0, 0, refDims.maskW, refDims.maskH)
+
+  const refined = await refineGlobalOffThread(cropImg.data, cropCoarse, refDims.maskW, refDims.maskH, {
+    cleanTopology: true,
+    snapEdges: true,
+    decontaminate: false,
+  })
+
+  // 将精修后的局部蒙版精确重采样回 roiBox，并在非画幅边缘的 roiBox 内缘做平滑羽化融合
+  const subBox: RefineBox = {
+    x: ((pRoiX0 - cropBox.x) / cropBox.w) * refDims.maskW,
+    y: ((pRoiY0 - cropBox.y) / cropBox.h) * refDims.maskH,
+    w: (pRoiW / cropBox.w) * refDims.maskW,
+    h: (pRoiH / cropBox.h) * refDims.maskH,
+  }
+  const roiRefined = resizeFloatMask(refined.alpha, refDims.maskW, refDims.maskH, rw, rh, subBox)
+
+  const featherX = Math.max(2, Math.min(8, Math.round(rw * 0.08)))
+  const featherY = Math.max(2, Math.min(8, Math.round(rh * 0.08)))
+  const fadeL = rx0 > 1
+  const fadeR = rx1 < maskW - 1
+  const fadeT = ry0 > 1
+  const fadeB = ry1 < maskH - 1
+
+  for (let ly = 0; ly < rh; ly++) {
+    let wy = 1
+    if (fadeT && ly < featherY) wy = Math.min(wy, (ly + 0.5) / featherY)
+    if (fadeB && rh - 1 - ly < featherY) wy = Math.min(wy, (rh - 0.5 - ly) / featherY)
+    wy = wy * wy * (3 - 2 * wy)
+
+    const dstRow = (ry0 + ly) * maskW
+    const srcRow = ly * rw
+    for (let lx = 0; lx < rw; lx++) {
+      let wx = 1
+      if (fadeL && lx < featherX) wx = Math.min(wx, (lx + 0.5) / featherX)
+      if (fadeR && rw - 1 - lx < featherX) wx = Math.min(wx, (rw - 0.5 - lx) / featherX)
+      wx = wx * wx * (3 - 2 * wx)
+
+      const w = wx * wy
+      const idx = dstRow + rx0 + lx
+      out[idx] = out[idx] * (1 - w) + roiRefined[srcRow + lx] * w
+    }
+  }
+
+  return out
 }
 
 function fit(src: HTMLCanvasElement, maxSide: number): HTMLCanvasElement {
@@ -302,7 +580,7 @@ function fit(src: HTMLCanvasElement, maxSide: number): HTMLCanvasElement {
   return c
 }
 
-/** 生成贴纸图：outline=手账风白边，clean=无边，polaroid=拍立得相框 */
+/** 生成贴纸图：outline=精确 2D EDT SDF 手账风光滑白边，clean=无边，polaroid=拍立得相框 */
 export function makeSticker(
   photo: HTMLCanvasElement,
   res: CutoutResult,
@@ -314,33 +592,33 @@ export function makeSticker(
   if (style === 'clean') return cut
 
   const r = Math.max(5, Math.round(Math.max(cut.width, cut.height) * 0.024))
-  const pad = r + 2
+  const pad = r + 3
   const w = cut.width + pad * 2
   const h = cut.height + pad * 2
 
-  // 把剪影绕一圈盖印，得到向外扩 r 的形状，再整体染白
-  const edge = makeCanvas(w, h)
-  const ectx = edge.getContext('2d')!
-  const steps = 28
-  for (let i = 0; i < steps; i++) {
-    const a = (i / steps) * Math.PI * 2
-    ectx.drawImage(cut, pad + Math.cos(a) * r, pad + Math.sin(a) * r)
+  // 提取 cut 的 Alpha 通道放入带外扩画布，用精确 O(N) 2D EDT SDF 渲染完美光滑模切白边
+  const cctx = cut.getContext('2d', { willReadFrequently: true })!
+  const cutData = cctx.getImageData(0, 0, cut.width, cut.height).data
+  const paddedAlpha = new Uint8Array(w * h)
+  for (let y = 0; y < cut.height; y++) {
+    const srcRow = y * cut.width * 4
+    const dstRow = (y + pad) * w + pad
+    for (let x = 0; x < cut.width; x++) {
+      paddedAlpha[dstRow + x] = cutData[srcRow + x * 4 + 3]
+    }
   }
-  for (let k = 0; k < 3; k++) ectx.drawImage(cut, pad, pad) // 把半透明的内部补实
-  ectx.globalCompositeOperation = 'source-in'
-  ectx.fillStyle = '#ffffff'
-  ectx.fillRect(0, 0, w, h)
 
+  const borderRgba = renderEdtStickerBorder(paddedAlpha, w, h, r, true)
   const out = makeCanvas(w, h)
   const ctx = out.getContext('2d')!
-  ctx.drawImage(edge, 0, 0)
-  ctx.drawImage(edge, 0, 0) // 再叠一层让白边边缘更实
+  const imgData = ctx.createImageData(w, h)
+  imgData.data.set(borderRgba)
+  ctx.putImageData(imgData, 0, 0)
   ctx.drawImage(cut, pad, pad)
   return out
 }
 
 function makePolaroid(photo: HTMLCanvasElement, res: CutoutResult, maxSide: number): HTMLCanvasElement {
-  // 以主体为中心截一个正方形
   const side = Math.min(photo.width, photo.height, res.ok ? Math.max(res.box.w, res.box.h) * 1.25 : Infinity)
   const cx = res.box.x + res.box.w / 2
   const cy = res.box.y + res.box.h / 2
@@ -372,7 +650,6 @@ export function stickerBlob(canvas: HTMLCanvasElement): Promise<Blob> {
 /** 原图存一份缩小过的 JPEG（长边 1080，保留备用） */
 export function photoBlob(photo: HTMLCanvasElement): Promise<Blob> {
   const src = fit(photo, 1080)
-  // 透明的 PNG 转 JPEG 会变黑底，先垫一层白
   const c = makeCanvas(src.width, src.height)
   const ctx = c.getContext('2d')!
   ctx.fillStyle = '#ffffff'

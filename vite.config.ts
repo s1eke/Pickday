@@ -50,7 +50,7 @@ export default defineConfig((): UserConfig => {
           navigateFallback: 'index.html',
           runtimeCaching: [
             {
-              urlPattern: ({ url }) => /\/models\/|\.(?:wasm|onnx|bin)$/.test(url.pathname),
+              urlPattern: ({ sameOrigin, url }) => sameOrigin && /\/models\/|\.(?:wasm|onnx|bin)$/.test(url.pathname),
               handler: 'CacheFirst',
               options: {
                 cacheName: 'ai-assets-v2',

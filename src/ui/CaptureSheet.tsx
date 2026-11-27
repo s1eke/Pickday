@@ -8,6 +8,7 @@ import {
   decodePhoto,
   makeSticker,
   rebuildCutoutFromMask,
+  runBoxRecut,
   stickerBlob,
 } from '../ai/cutout'
 import type { CandidateBlob, DetailedCutoutResult, StickerStyle } from '../ai/cutout'
@@ -18,6 +19,7 @@ import { useBack } from '../lib/backstack'
 import { resolvePhotoTime } from '../lib/exif'
 import type { StickerMeta } from '../lib/types'
 import { MaskEditor } from './MaskEditor'
+import type { MaskBox } from './MaskEditor'
 import { Sparkles, flash, spin, useTilt } from './fx'
 import { Icon, ScanFrameSvg, ThingIcon } from './icons'
 
@@ -234,13 +236,14 @@ export function CaptureSheet({
       setEditingMask(false)
       return
     }
+    // MaskEditor 已在工作分辨率实时完成局部精修与所见即所得确认，提交时关闭全局 snapEdges 避免覆盖手动修补
     const nextRes = rebuildCutoutFromMask(
       w.photo,
       editedMask,
       w.res.maskW,
       w.res.maskH,
       updatedBlobs ?? w.res.blobs,
-      true,
+      false,
     )
     w.res = nextRes
     if (nextRes.ok) {
@@ -269,6 +272,12 @@ export function CaptureSheet({
     } catch (e) {
       console.warn('[re-recognize]', e)
     }
+  }
+
+  const handleBoxRecut = async (currentMask: Float32Array, roiBox: MaskBox): Promise<Float32Array> => {
+    const w = work.current
+    if (!w) return currentMask
+    return runBoxRecut(w.photo, currentMask, w.res.maskW, w.res.maskH, roiBox)
   }
 
   const confirm = async () => {
@@ -515,6 +524,7 @@ export function CaptureSheet({
           maskW={work.current.res.maskW}
           maskH={work.current.res.maskH}
           blobs={work.current.res.blobs}
+          onBoxRecut={handleBoxRecut}
           onCancel={() => setEditingMask(false)}
           onApply={handleMaskApply}
         />

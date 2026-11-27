@@ -27,7 +27,7 @@ export interface NativeSubjectMaskResult {
 /** 若上次已知设备不支持 GMS ML Kit（例如无 GMS 国产 ROM），本次会话直接跳过避免重复等待 */
 let nativeUnavailable = false
 
-function canvasToJpegBase64(photo: HTMLCanvasElement, maxSide = 1024): string | null {
+function canvasToImageBase64(photo: HTMLCanvasElement, maxSide = 1024): string | null {
   let src = photo
   const k = Math.min(1, maxSide / Math.max(photo.width, photo.height))
   if (k < 1) {
@@ -40,7 +40,9 @@ function canvasToJpegBase64(photo: HTMLCanvasElement, maxSide = 1024): string | 
     ctx.drawImage(photo, 0, 0, c.width, c.height)
     src = c
   }
-  const dataUrl = src.toDataURL('image/jpeg', 0.9)
+  // 高质量 JPEG (0.96) 在极小传输体积下显著抑制高对比边界处的 8×8 DCT 振铃伪影；小尺寸图直接走无损 PNG
+  const useLossless = src.width * src.height <= 360_000
+  const dataUrl = useLossless ? src.toDataURL('image/png') : src.toDataURL('image/jpeg', 0.96)
   const comma = dataUrl.indexOf(',')
   return comma >= 0 ? dataUrl.slice(comma + 1) : null
 }
@@ -90,7 +92,7 @@ export async function nativeSubjectMask(
   if (nativeUnavailable) return null
   if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return null
 
-  const imageBase64 = canvasToJpegBase64(photo, 1024)
+  const imageBase64 = canvasToImageBase64(photo, 1024)
   if (!imageBase64) return null
 
   let timer = 0
