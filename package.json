@@ -1,7 +1,7 @@
 {
   "name": "pickday-journal",
   "private": true,
-  "version": "0.0.1",
+  "version": "0.2.0",
   "type": "module",
   "description": "拾光 —— 纯前端的日常手账：拍照抠图做贴纸、自动配评语，可打包 APK / 安装为 PWA",
   "scripts": {
@@ -9,6 +9,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host",
     "typecheck": "tsc --noEmit",
+    "test": "vitest run",
     "doctor": "node scripts/toolchain.mjs",
     "models": "node scripts/fetch-models.mjs",
     "icons": "node scripts/gen-icons.mjs",
@@ -39,6 +40,7 @@
     "sharp": "^0.35.5",
     "typescript": "^7.0.2",
     "vite": "^8.3.8",
-    "vite-plugin-pwa": "^2.0.0"
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "^5.1.2"
   }
 }
