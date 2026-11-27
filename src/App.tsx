@@ -2,9 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { warmup } from './ai/client'
 import { handleBack } from './lib/backstack'
 import { dateKey } from './lib/dates'
-import { isNative, pickPhoto } from './lib/platform'
+import { isNative, listenSharedImages, pickPhotos } from './lib/platform'
 import { whenSaved } from './lib/saver'
-import { listPages, loadLibrary, requestPersist } from './lib/store'
+import { listPages, loadLibrary, requestPersist, updateStickerMeta } from './lib/store'
 import type { Page, StickerMeta } from './lib/types'
 import { Editor } from './ui/Editor'
 import { Home } from './ui/Home'
@@ -18,6 +18,7 @@ type Tab = 'journal' | 'stickers' | 'me'
 interface EditorRoute {
   date: string
   photo?: Blob | null
+  photos?: Blob[]
   sticker?: StickerMeta | null
 }
 
@@ -82,16 +83,31 @@ export function App() {
     return () => clearTimeout(t)
   }, [])
 
-  const open = (route: EditorRoute) => {
+  const open = useCallback((route: EditorRoute) => {
     history.pushState({ editor: true }, '')
     setEditor(route)
     requestPersist()
-  }
+  }, [])
+
+  // Android 系统分享导入（ACTION_SEND / ACTION_SEND_MULTIPLE）：直接进入今天的手账并打开 CaptureSheet 队列
+  useEffect(() => {
+    return listenSharedImages((photos) => {
+      if (photos.length === 0) return
+      const today = dateKey()
+      setPicker(false)
+      if (inEditor.current) {
+        setEditor({ date: today, photos })
+        requestPersist()
+      } else {
+        open({ date: today, photos })
+      }
+    })
+  }, [open])
 
   const capture = async (source: 'camera' | 'album') => {
     setPicker(false)
-    const photo = await pickPhoto(source)
-    if (photo) open({ date: dateKey(), photo })
+    const photos = await pickPhotos(source)
+    if (photos.length > 0) open({ date: dateKey(), photos })
   }
 
   if (editor) {
@@ -102,7 +118,9 @@ export function App() {
           date={editor.date}
           pages={pages}
           initialPhoto={editor.photo}
+          initialPhotos={editor.photos}
           initialSticker={editor.sticker}
+          onSwitchDate={(date) => setEditor({ date })}
           onBack={() => history.back()}
         />
         <ToastHost />
@@ -113,12 +131,20 @@ export function App() {
   return (
     <div className="app">
       <main className="scroll">
-        {tab === 'journal' && <Home pages={pages} onOpen={(date) => open({ date })} onCapture={() => setPicker(true)} />}
+        {tab === 'journal' && (
+          <Home pages={pages} library={library} onOpen={(date) => open({ date })} onCapture={() => setPicker(true)} />
+        )}
         {tab === 'stickers' && (
           <Stickers
             library={library}
+            pages={pages}
             onChange={refresh}
             onUse={(sticker) => open({ date: dateKey(), sticker })}
+            onOpenPage={(date) => open({ date })}
+            onUpdateSticker={async (imgId, patch) => {
+              await updateStickerMeta(imgId, patch)
+              await refresh()
+            }}
             onCapture={() => setPicker(true)}
           />
         )}

@@ -7,7 +7,7 @@ import type { Category } from '../ai/taxonomy'
 import { cnDate, weekday } from '../lib/dates'
 import { hapticLight, hapticMedium, hapticSnap } from '../lib/haptics'
 import { primeImageUrl } from '../lib/images'
-import { pickPhoto, shareFile } from '../lib/platform'
+import { pickPhotos, shareFile } from '../lib/platform'
 import { canvasToBlob, renderPage, strokePathD } from '../lib/render'
 import { trackSave } from '../lib/saver'
 import { addToLibrary, deletePage, loadLibrary, loadPage, saveImage, savePage, saveThumb } from '../lib/store'
@@ -118,10 +118,11 @@ export function Editor({ date, pages, initialPhoto, initialPhotos, initialSticke
   const [sheet, setSheet] = useState<SheetKind>(null)
   /** 正在点开看的贴纸 */
   const [viewing, setViewing] = useState<string | null>(null)
-  /** 多图导入队列：依次送进 CaptureSheet 处理 */
-  const [photoQueue, setPhotoQueue] = useState<Blob[]>(() =>
-    initialPhotos && initialPhotos.length > 0 ? [...initialPhotos] : initialPhoto ? [initialPhoto] : [],
-  )
+  /** 多图导入队列：依次送进 CaptureSheet 处理，同时保留本批总张数用于显示 第 X / Y 张 */
+  const [photoBatch, setPhotoBatch] = useState<{ items: Blob[]; total: number; index: number }>(() => {
+    const seed = initialPhotos && initialPhotos.length > 0 ? [...initialPhotos] : initialPhoto ? [initialPhoto] : []
+    return { items: seed, total: seed.length, index: 0 }
+  })
   const [captureSeq, setCaptureSeq] = useState(0)
   const [crossDateJump, setCrossDateJump] = useState<string | null>(null)
 
@@ -167,8 +168,26 @@ export function Editor({ date, pages, initialPhoto, initialPhotos, initialSticke
   selRef.current = sel
   kRef.current = k
 
-  const activePhoto = photoQueue[0] ?? null
+  const activePhoto = photoBatch.items[0] ?? null
   const currentDrawWidth = (drawPen === 'highlighter' ? HIGHLIGHTER_WIDTHS : PEN_WIDTHS)[drawWidthIdx]
+
+  const enqueuePhotos = useCallback((blobs: Blob[]) => {
+    if (blobs.length === 0) return
+    setPhotoBatch((prev) =>
+      prev.items.length === 0
+        ? { items: [...blobs], total: blobs.length, index: 0 }
+        : { items: [...prev.items, ...blobs], total: prev.total + blobs.length, index: prev.index },
+    )
+  }, [])
+
+  // 若编辑页已停留在目标日期，系统分享等外部入口传入新批次照片时直接并入队列
+  const seenInitialPhotos = useRef<Blob[] | undefined>(initialPhotos)
+  useEffect(() => {
+    if (initialPhotos && initialPhotos !== seenInitialPhotos.current && initialPhotos.length > 0) {
+      seenInitialPhotos.current = initialPhotos
+      enqueuePhotos(initialPhotos)
+    }
+  }, [initialPhotos, enqueuePhotos])
 
   // ---------- 动效 ----------
   const later = useCallback((fn: () => void, ms: number) => {
@@ -670,12 +689,17 @@ export function Editor({ date, pages, initialPhoto, initialPhotos, initialSticke
   }
 
   const shiftPhotoQueue = () => {
-    setPhotoQueue((q) => q.slice(1))
+    setPhotoBatch((prev) => {
+      const nextItems = prev.items.slice(1)
+      return nextItems.length === 0
+        ? { items: [], total: 0, index: 0 }
+        : { items: nextItems, total: prev.total, index: prev.index + 1 }
+    })
     setCaptureSeq((n) => n + 1)
   }
 
   const onCaptureDone = async (r: CaptureResult) => {
-    const remaining = Math.max(0, photoQueue.length - 1)
+    const remaining = Math.max(0, photoBatch.items.length - 1)
     shiftPhotoQueue()
     const imgId = await saveImage(r.blob)
     primeImageUrl(imgId, r.blob)
@@ -692,7 +716,7 @@ export function Editor({ date, pages, initialPhoto, initialPhotos, initialSticke
     const nextLib = [meta, ...library]
     setLibrary(nextLib)
 
-    const targetDate = (r as CaptureResult & { targetDate?: string }).targetDate
+    const { targetDate } = r
     if (targetDate && targetDate !== date) {
       const targetPage = await loadPage(targetDate)
       const st = stickerFromMeta(meta, targetPage.items, r.style === 'polaroid' ? 150 : 170, {
@@ -745,8 +769,8 @@ export function Editor({ date, pages, initialPhoto, initialPhotos, initialSticke
   }
 
   const takePhoto = async (source: 'camera' | 'album') => {
-    const blob = await pickPhoto(source)
-    if (blob) setPhotoQueue((q) => [...q, blob])
+    const blobs = await pickPhotos(source)
+    enqueuePhotos(blobs)
   }
 
   const addText = () => {
@@ -1333,6 +1357,7 @@ export function Editor({ date, pages, initialPhoto, initialPhotos, initialSticke
           mood={page?.mood}
           recentComments={recentComments.filter((c) => c !== viewed.comment)}
           onChange={(comment) => patchItem(viewed.id, { comment }, true)}
+          onPinComment={(text) => pinCommentAsTip(viewed, text)}
           onClose={() => setViewing(null)}
         />
       )}
@@ -1346,6 +1371,8 @@ export function Editor({ date, pages, initialPhoto, initialPhotos, initialSticke
           weather={page?.weather}
           mood={page?.mood}
           recentComments={recentComments}
+          queueIndex={photoBatch.index}
+          queueTotal={photoBatch.total}
           onCancel={shiftPhotoQueue}
           onDone={onCaptureDone}
         />
