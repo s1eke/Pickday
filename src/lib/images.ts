@@ -20,7 +20,24 @@ export function imageUrl(id: string): Promise<string | null> {
 
 /** 刚生成的图片直接登记，省一次读库 */
 export function primeImageUrl(id: string, blob: Blob) {
+  evictImageUrl(id)
   urlCache.set(id, Promise.resolve(URL.createObjectURL(blob)))
+}
+
+/** 释放已缓存的 ObjectURL 并从内存缓存移除，避免删图后内存泄漏 */
+export function evictImageUrl(id: string): void {
+  if (!id) return
+  const pending = urlCache.get(id)
+  urlCache.delete(id)
+  elCache.delete(id)
+  if (!pending || isBuiltinId(id)) return
+  pending
+    .then((url) => {
+      if (url && url.startsWith('blob:')) {
+        URL.revokeObjectURL(url)
+      }
+    })
+    .catch(() => undefined)
 }
 
 export function useImageUrl(id: string | undefined): string | null {

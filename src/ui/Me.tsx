@@ -1,5 +1,5 @@
-// 我的：统计、抠图引擎、安装指引、备份
-import { useEffect, useRef, useState } from 'react'
+// 我的：统计、抠图引擎、离线字体包、安装指引、存储与备份
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { getSegSpec, setSegModelMode, type SegModelMode } from '../ai/client'
 import {
   HD_MODEL_EXPECTED_BYTES,
@@ -12,20 +12,52 @@ import {
 } from '../ai/hd-model'
 import { isBuiltinId } from '../lib/builtins'
 import { dateKey } from '../lib/dates'
+import {
+  FONT_EXPECTED_BYTES,
+  deleteCachedFont,
+  downloadCachedFont,
+  formatFontBytes,
+  getFontCacheState,
+  setFontEnabled,
+  type FontCacheState,
+  type FontDownloadProgress,
+} from '../lib/font-cache'
 import { canPromptInstall, isIOS, isNative, isStandalone, onInstallChange, promptInstall, shareFile } from '../lib/platform'
-import { exportBackup, importBackup } from '../lib/store'
+import { exportBackup, getLastBackupAt, importBackup } from '../lib/store'
 import type { Page, StickerMeta } from '../lib/types'
 import { APP_VERSION } from '../lib/version'
 import { AppLogo } from './Logo'
 import { toast } from './common'
 import { CountUp } from './fx'
 import { Icon } from './icons'
+import './me-extra.css'
+
+const FOURTEEN_DAYS_MS = 14 * 24 * 60 * 60 * 1000
+
+function formatStorageMb(bytes: number): string {
+  const mb = bytes / (1024 * 1024)
+  if (mb >= 1000) return `${Math.round(mb)} MB`
+  if (mb >= 10) return `${mb.toFixed(1)} MB`
+  return `${mb.toFixed(2)} MB`
+}
+
+function formatLastBackupTime(ts: number | null): string {
+  if (!ts) return '尚未备份'
+  const diff = Date.now() - ts
+  if (diff < 60_000) return '刚刚'
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} 分钟前`
+  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)} 小时前`
+  const days = Math.floor(diff / 86_400_000)
+  if (days < 30) return `${days} 天前`
+  return dateKey(new Date(ts))
+}
 
 export function Me({ pages, library, onChange }: { pages: Page[]; library: StickerMeta[]; onChange: () => void }) {
   const [, force] = useState(0)
   const [busy, setBusy] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   const abortRef = useRef<AbortController | null>(null)
+  const fontAbortRef = useRef<AbortController | null>(null)
 
   const [hdState, setHdState] = useState<HdModelState>({
     available: false,
@@ -39,21 +71,57 @@ export function Me({ pages, library, onChange }: { pages: Page[]; library: Stick
   const [progress, setProgress] = useState<HdDownloadProgress | null>(null)
   const [hdError, setHdError] = useState<string | null>(null)
 
+  const [fontState, setFontState] = useState<FontCacheState>({
+    cached: false,
+    enabled: false,
+    loaded: false,
+    source: 'none',
+    bytes: 0,
+  })
+  const [fontDownloading, setFontDownloading] = useState(false)
+  const [fontBusy, setFontBusy] = useState(false)
+  const [fontProgress, setFontProgress] = useState<FontDownloadProgress | null>(null)
+  const [fontError, setFontError] = useState<string | null>(null)
+
+  const [storageInfo, setStorageInfo] = useState<{ usage: number; quota: number } | null>(null)
+  const [lastBackupAt, setLastBackupAtState] = useState<number | null>(() => getLastBackupAt())
+
+  const refreshStorageEstimate = useCallback(() => {
+    if (!navigator.storage?.estimate) return
+    navigator.storage
+      .estimate()
+      .then((est) => {
+        if (typeof est.usage === 'number' && typeof est.quota === 'number' && est.quota > 0) {
+          setStorageInfo({ usage: est.usage, quota: est.quota })
+        }
+      })
+      .catch(() => undefined)
+  }, [])
+
   useEffect(() => onInstallChange(() => force((n) => n + 1)), [])
 
   useEffect(() => {
     let alive = true
-    Promise.all([getHdModelState(), getSegSpec().catch(() => null)]).then(([st, spec]) => {
-      if (!alive) return
-      setHdState(st)
-      if (spec) setActiveMode(spec.mode)
-      else setActiveMode(st.available ? st.preferredMode : 'standard')
-    })
+    Promise.all([getHdModelState(), getSegSpec().catch(() => null), getFontCacheState()]).then(
+      ([st, spec, fState]) => {
+        if (!alive) return
+        setHdState(st)
+        if (spec) setActiveMode(spec.mode)
+        else setActiveMode(st.available ? st.preferredMode : 'standard')
+        setFontState(fState)
+      },
+    )
+    refreshStorageEstimate()
     return () => {
       alive = false
       abortRef.current?.abort()
+      fontAbortRef.current?.abort()
     }
-  }, [])
+  }, [refreshStorageEstimate])
+
+  useEffect(() => {
+    refreshStorageEstimate()
+  }, [pages.length, library.length, refreshStorageEstimate])
 
   const userStickers = library.filter((s) => !s.builtin && !isBuiltinId(s.imgId))
   const comments = pages.reduce((n, p) => n + p.items.filter((i) => i.kind === 'sticker' && i.comment).length, 0)
@@ -71,6 +139,7 @@ export function Me({ pages, library, onChange }: { pages: Page[]; library: Stick
       const nextState = await getHdModelState()
       setHdState({ ...nextState, available: true, bytes: res.bytes || nextState.bytes })
       setActiveMode(spec.mode)
+      refreshStorageEstimate()
       toast(spec.mode === 'hd' ? '高清抠图模型已就绪并启用' : '模型已缓存，可在下方切换')
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
@@ -125,6 +194,7 @@ export function Me({ pages, library, onChange }: { pages: Page[]; library: Stick
       const nextState = await getHdModelState()
       setHdState(nextState)
       setActiveMode(spec.mode)
+      refreshStorageEstimate()
       toast('已删除高清模型缓存')
     } catch {
       toast('清理缓存失败')
@@ -133,11 +203,78 @@ export function Me({ pages, library, onChange }: { pages: Page[]; library: Stick
     }
   }
 
+  const doDownloadFont = async () => {
+    if (fontDownloading || fontBusy) return
+    setFontError(null)
+    setFontDownloading(true)
+    setFontProgress({ loaded: 0, total: FONT_EXPECTED_BYTES, percent: 0, sourceLabel: '连接字体源' })
+    const ac = new AbortController()
+    fontAbortRef.current = ac
+    try {
+      const res = await downloadCachedFont((p) => setFontProgress(p), ac.signal)
+      const next = await getFontCacheState()
+      setFontState({ ...next, cached: true, bytes: res.bytes || next.bytes })
+      refreshStorageEstimate()
+      toast('手写字体包已就绪并启用')
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        toast('已取消下载')
+      } else {
+        const msg = err instanceof Error ? err.message : '字体包下载失败，请稍后重试'
+        setFontError(msg)
+        toast(msg)
+      }
+    } finally {
+      fontAbortRef.current = null
+      setFontDownloading(false)
+      setFontProgress(null)
+    }
+  }
+
+  const doCancelFontDownload = () => {
+    fontAbortRef.current?.abort()
+  }
+
+  const doToggleFont = async () => {
+    if (fontDownloading || fontBusy || !fontState.cached) return
+    setFontError(null)
+    setFontBusy(true)
+    const nextEnabled = !fontState.enabled
+    try {
+      await setFontEnabled(nextEnabled)
+      const next = await getFontCacheState()
+      setFontState(next)
+      toast(nextEnabled ? '已启用霞鹜文楷手写字体' : '已暂停手写字体，恢复系统默认字体')
+    } catch {
+      toast('切换字体状态失败')
+    } finally {
+      setFontBusy(false)
+    }
+  }
+
+  const doDeleteFont = async () => {
+    if (fontDownloading || fontBusy) return
+    setFontError(null)
+    setFontBusy(true)
+    try {
+      await deleteCachedFont()
+      const next = await getFontCacheState()
+      setFontState(next)
+      refreshStorageEstimate()
+      toast('已清理手写字体缓存')
+    } catch {
+      toast('清理字体缓存失败')
+    } finally {
+      setFontBusy(false)
+    }
+  }
+
   const doExport = async () => {
     setBusy(true)
     try {
       const blob = await exportBackup()
-      const r = await shareFile(blob, `拾光备份-${dateKey()}.json`, '拾光备份')
+      setLastBackupAtState(getLastBackupAt())
+      const r = await shareFile(blob, `拾光备份-${dateKey()}.zip`, '拾光备份')
       if (r === 'saved') toast('备份文件已保存')
     } catch (e) {
       toast(e instanceof Error ? e.message : '导出失败')
@@ -151,7 +288,8 @@ export function Me({ pages, library, onChange }: { pages: Page[]; library: Stick
     setBusy(true)
     try {
       const r = await importBackup(file)
-      toast(`已恢复 ${r.pages} 页手账`)
+      refreshStorageEstimate()
+      toast(r.images > 0 ? `已恢复 ${r.pages} 页手账、${r.images} 张图片` : `已恢复 ${r.pages} 页手账`)
       onChange()
     } catch (e) {
       toast(e instanceof Error ? e.message : '这个文件读不了')
@@ -160,6 +298,11 @@ export function Me({ pages, library, onChange }: { pages: Page[]; library: Stick
       if (fileRef.current) fileRef.current.value = ''
     }
   }
+
+  const storagePercent = storageInfo && storageInfo.quota > 0 ? Math.min(100, (storageInfo.usage / storageInfo.quota) * 100) : 0
+  const needsBackupReminder =
+    pages.length >= 3 && (lastBackupAt === null || Date.now() - lastBackupAt > FOURTEEN_DAYS_MS)
+  const backupReminderText = lastBackupAt === null ? '建议导出首份备份' : '已超 14 天未备份'
 
   return (
     <div className="home">
@@ -358,6 +501,97 @@ export function Me({ pages, library, onChange }: { pages: Page[]; library: Stick
         )}
       </section>
 
+      <section className="card">
+        <div className="me-card-head">
+          <h3>
+            <Icon name="text" size={16} />
+            手写字体包（霞鹜文楷）
+          </h3>
+          <span className="ver-pill">
+            {fontDownloading
+              ? '下载中…'
+              : fontState.cached
+                ? fontState.enabled
+                  ? '已启用 · 离线'
+                  : '已暂停'
+                : '未下载'}
+          </span>
+        </div>
+
+        <p className="p">
+          {fontState.cached
+            ? '手写字体已缓存在本机，离线也可用于手账文字标签与导出卡片，可随时开启或暂停。'
+            : '可选按需下载开源手写体「霞鹜文楷屏幕版」（常用字子集约 2.1 MB），一次缓存、永久离线，让手账标签更有手写温度。'}
+        </p>
+
+        {fontDownloading && fontProgress ? (
+          <div className="me-progress-box">
+            <div className="me-progress-top">
+              <span>正在下载手写字体包（{fontProgress.sourceLabel}）</span>
+              <strong>{fontProgress.percent}%</strong>
+            </div>
+            <div className="me-progress-track">
+              <div className="me-progress-fill" style={{ width: `${Math.max(3, fontProgress.percent)}%` }} />
+            </div>
+            <div className="me-progress-foot">
+              <span>
+                {formatFontBytes(fontProgress.loaded)} / {formatFontBytes(fontProgress.total)}
+              </span>
+              <button type="button" className="btn small" onClick={doCancelFontDownload}>
+                取消下载
+              </button>
+            </div>
+          </div>
+        ) : fontState.cached ? (
+          <>
+            <div className={`me-font-switch-row${fontState.enabled ? ' active' : ''}`}>
+              <div className="me-font-switch-copy">
+                <div className="me-font-switch-title">{fontState.enabled ? '已启用手写字体' : '已暂停手写字体'}</div>
+                <div className="me-font-switch-sub">LXGW WenKai Screen · 立即生效无需重启</div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={fontState.enabled}
+                aria-label="切换霞鹜文楷手写字体"
+                className="me-switch"
+                disabled={fontBusy}
+                onClick={doToggleFont}
+              />
+            </div>
+
+            {fontState.enabled && <div className="me-font-preview">慢慢记，把今天的微光折进手账纸里。</div>}
+
+            <div className="me-cache-foot">
+              <span className="hint">已离线缓存（{formatFontBytes(fontState.bytes || FONT_EXPECTED_BYTES)}）</span>
+              <button
+                type="button"
+                className="btn small danger"
+                disabled={fontBusy}
+                onClick={doDeleteFont}
+              >
+                <Icon name="trash" size={14} />
+                清理字体缓存
+              </button>
+            </div>
+          </>
+        ) : (
+          <div className="row">
+            <button
+              type="button"
+              className="btn primary"
+              disabled={fontDownloading || fontBusy}
+              onClick={doDownloadFont}
+            >
+              <Icon name="download" size={16} />
+              下载手写字体包（约 {formatFontBytes(FONT_EXPECTED_BYTES)}）
+            </button>
+          </div>
+        )}
+
+        {fontError && <p className="hint me-error-hint">{fontError}</p>}
+      </section>
+
       {!isNative && (
         <section className="card">
           <h3>
@@ -399,21 +633,61 @@ export function Me({ pages, library, onChange }: { pages: Page[]; library: Stick
       )}
 
       <section className="card">
-        <h3>
-          <Icon name="archive" size={16} />
-          备份与恢复
-        </h3>
-        <p className="p">手账只保存在这台设备上。换手机或清理浏览器数据前，记得导出一份备份。</p>
+        <div className="me-card-head">
+          <h3>
+            <Icon name="archive" size={16} />
+            备份与存储
+          </h3>
+          {needsBackupReminder && <span className="me-remind-pill">{backupReminderText}</span>}
+        </div>
+        <p className="p">手账只保存在这台设备上。换手机或清理浏览器数据前，记得导出一份 ZIP 备份（兼容旧版 JSON）。</p>
+
+        {storageInfo && (
+          <div className="me-storage-box">
+            <div className="me-storage-row">
+              <span>本机已用空间</span>
+              <strong>
+                {formatStorageMb(storageInfo.usage)} / {formatStorageMb(storageInfo.quota)}
+              </strong>
+            </div>
+            <div
+              className="me-storage-bar"
+              role="progressbar"
+              aria-label="本机存储占用"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(storagePercent)}
+            >
+              <div
+                className={`me-storage-fill${storagePercent >= 80 ? ' warn' : ''}`}
+                style={{ width: `${storageInfo.usage > 0 ? Math.max(2, storagePercent) : 0}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        <div className="me-backup-meta">
+          <span>
+            上次备份时间：<strong>{formatLastBackupTime(lastBackupAt)}</strong>
+          </span>
+        </div>
+
         <div className="row">
-          <button className="btn" disabled={busy} onClick={doExport}>
+          <button type="button" className="btn" disabled={busy} onClick={doExport}>
             <Icon name="download" size={16} />
-            导出备份
+            导出备份 (.zip)
           </button>
-          <button className="btn" disabled={busy} onClick={() => fileRef.current?.click()}>
+          <button type="button" className="btn" disabled={busy} onClick={() => fileRef.current?.click()}>
             <Icon name="upload" size={16} />
             从备份恢复
           </button>
-          <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(e) => doImport(e.target.files?.[0])} />
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".zip,.json,application/zip,application/json"
+            hidden
+            onChange={(e) => doImport(e.target.files?.[0])}
+          />
         </div>
       </section>
 

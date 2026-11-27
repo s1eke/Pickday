@@ -1,8 +1,11 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
+import { initCachedFont } from './lib/font-cache'
 import { isNative } from './lib/platform'
 import './styles.css'
+
+initCachedFont().catch(() => undefined)
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
