@@ -67,6 +67,78 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 const rand = (a: number, b: number) => a + Math.random() * (b - a)
 const round1 = (v: number) => Math.round(v * 10) / 10
 
+const BREAK_AFTER_RE = /[，。！？；、：,.!?; ]/
+const NO_LINE_START_RE = /[，。！？；、：,.!?;”’）》】…]/
+
+function charUnits(ch: string): number {
+  return /[\u0020-\u007e]/.test(ch) ? 0.55 : 1
+}
+
+/** 将长评语按约 14 字/行平衡断行（优先标点处折行），避免单行气泡超出画布左右边界 */
+function wrapPinComment(raw: string, maxUnits = 14): { text: string; maxLineUnits: number; lineCount: number } {
+  const lines: string[] = []
+  let maxLineUnits = 0
+
+  for (const para of raw.split(/\r?\n/)) {
+    const trimmedPara = para.trim()
+    if (!trimmedPara) continue
+    const chars = Array.from(trimmedPara)
+    let pos = 0
+    while (pos < chars.length) {
+      let remUnits = 0
+      for (let i = pos; i < chars.length; i++) remUnits += charUnits(chars[i])
+      if (remUnits <= maxUnits + 0.5) {
+        const line = chars.slice(pos).join('').trim()
+        if (line) {
+          lines.push(line)
+          maxLineUnits = Math.max(maxLineUnits, remUnits)
+        }
+        break
+      }
+      const estLines = Math.ceil(remUnits / maxUnits)
+      const ideal = Math.min(maxUnits, remUnits / estLines + 0.8)
+
+      let u = 0
+      let hardEnd = pos
+      let bestPunc = -1
+      let idealEnd = pos
+      for (let i = pos; i < chars.length; i++) {
+        const cu = charUnits(chars[i])
+        if (u + cu > maxUnits && i > pos) break
+        u += cu
+        hardEnd = i + 1
+        if (u <= ideal) idealEnd = i + 1
+        if (BREAK_AFTER_RE.test(chars[i]) && u >= Math.max(4, ideal * 0.55)) {
+          bestPunc = i + 1
+        }
+      }
+
+      let cut = bestPunc > pos ? bestPunc : idealEnd > pos ? idealEnd : hardEnd
+      while (cut < chars.length && NO_LINE_START_RE.test(chars[cut]) && cut - pos <= maxUnits + 1) {
+        cut++
+      }
+      if (chars.length - cut === 1 && NO_LINE_START_RE.test(chars[cut])) {
+        cut = chars.length
+      }
+      const line = chars.slice(pos, cut).join('').trim()
+      if (line) {
+        let lineU = 0
+        for (const c of Array.from(line)) lineU += charUnits(c)
+        lines.push(line)
+        maxLineUnits = Math.max(maxLineUnits, lineU)
+      }
+      pos = cut
+      while (pos < chars.length && chars[pos] === ' ') pos++
+    }
+  }
+
+  return {
+    text: lines.join('\n'),
+    maxLineUnits,
+    lineCount: Math.max(1, lines.length),
+  }
+}
+
 function normalizeSnapDeg(deg: number): number {
   const norm = (((deg % 360) + 540) % 360) - 180
   return norm === -180 ? 180 : norm
@@ -803,16 +875,23 @@ export function Editor({ date, pages, initialPhoto, initialPhotos, initialSticke
   const pinCommentAsTip = (sticker: StickerItem, text: string) => {
     const trimmed = text.trim()
     if (!trimmed) return
+    const wrapped = wrapPinComment(trimmed)
     const halfH = (sticker.h * sticker.scale) / 2
-    const belowY = sticker.y + halfH + 22
-    const tipY = belowY <= PAGE_H - 36 ? clamp(belowY, 76, PAGE_H - 36) : clamp(sticker.y - halfH - 22, 76, PAGE_H - 36)
+    const estHalfW = Math.min(148, (wrapped.maxLineUnits * 15) / 2 + 16)
+    const estHalfH = (wrapped.lineCount * 15 * 1.35) / 2 + 8
+    const minY = 68 + estHalfH
+    const maxY = PAGE_H - 16 - estHalfH
+    const belowY = sticker.y + halfH + estHalfH + 10
+    const aboveY = sticker.y - halfH - estHalfH - 10
+    const tipY = belowY <= maxY ? clamp(belowY, minY, maxY) : clamp(aboveY, minY, maxY)
+    const tipX = clamp(sticker.x, estHalfW + 12, PAGE_W - estHalfW - 12)
     const tip: TipItem = {
       id: uid(),
       kind: 'tip',
-      text: trimmed,
+      text: wrapped.text,
       style: 'bubble',
       color: TIP_COLORS[0],
-      x: clamp(sticker.x, 62, PAGE_W - 62),
+      x: tipX,
       y: tipY,
       rot: clamp(sticker.rot * 0.35, -4, 4),
       scale: 1,

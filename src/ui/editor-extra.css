@@ -1,6 +1,35 @@
 /* 编辑页进阶增强样式：重做顶栏、磁吸参考线、贴纸翻转、自由画笔层与笔刷工具栏 */
 
+.editor .topbar {
+  gap: 4px;
+}
+
+.editor .topbar .tb-btn {
+  flex: none;
+  min-width: auto;
+  padding: 0 6px;
+}
+
+.editor .topbar .tb-btn.accent {
+  min-width: 58px;
+  padding: 0 11px;
+  gap: 3px;
+}
+
+.editor .topbar .tb-title {
+  position: static;
+  left: auto;
+  transform: none;
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .editor .topbar .tb-actions {
+  flex: none;
   gap: 2px;
 }
 
@@ -12,6 +41,38 @@
     transform 0.18s var(--spring),
     background-color 0.18s,
     opacity 0.18s;
+}
+
+@media (max-width: 400px) {
+  .editor .topbar {
+    padding-left: 8px;
+    padding-right: 8px;
+    gap: 2px;
+  }
+
+  .editor .topbar .tb-title {
+    font-size: 15px;
+  }
+
+  .editor .topbar .tb-title small {
+    font-size: 11.5px;
+  }
+
+  .editor .topbar .tb-btn {
+    font-size: 14px;
+    padding: 0 4px;
+    gap: 2px;
+  }
+
+  .editor .topbar .tb-btn.accent {
+    min-width: 56px;
+    padding: 0 10px;
+    font-size: 13.5px;
+  }
+
+  .editor .topbar .tb-icon {
+    width: 32px;
+  }
 }
 
 .editor .topbar .tb-icon:active:not(:disabled) {
