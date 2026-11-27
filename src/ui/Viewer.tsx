@@ -1,10 +1,14 @@
-// 点开一张贴纸：上方紧凑标本台展示小物，下方大幅手账便签纸卡呈现与编辑今日 tips
+// 点开一张贴纸：贴纸大图与手账便签 tips 近似 50/50 均分展示，支持切换信纸与行内编辑
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { inferThingFromCustomName, rerollComment } from '../ai/comment'
 import type { Category } from '../ai/taxonomy'
 import { useBack } from '../lib/backstack'
+import { renderStickerCard } from '../lib/card-export'
+import type { ViewerPaper } from '../lib/card-export'
 import { cnDate, pad2, weekday } from '../lib/dates'
 import { useImageUrl } from '../lib/images'
+import { shareFile } from '../lib/platform'
+import { canvasToBlob } from '../lib/render'
 import { TIP_FONT } from '../lib/tipstyle'
 import type { StickerItem, StickerMeta } from '../lib/types'
 import { toast } from './common'
@@ -22,12 +26,37 @@ interface Props {
   mood?: string
   recentComments?: string[]
   onChange: (comment: string) => void
+  onPinComment?: (comment: string) => void
   onClose: () => void
 }
 
-type ViewerPaper = 'grid' | 'line' | 'pink' | 'kraft' | 'mint'
-
 const PAPER_STORAGE_KEY = 'pickday:viewer-paper'
+
+function hapticTap(ms = 10) {
+  try {
+    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+    navigator.vibrate?.(ms)
+  } catch {
+    // 忽略不支持触觉反馈的环境
+  }
+}
+
+function PinSvg() {
+  return (
+    <svg width={15} height={15} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M14.8 4.2L19.8 9.2L17.4 11.6L16.3 15.8L8.2 7.7L12.4 6.6L14.8 4.2Z"
+        fill="currentColor"
+        fillOpacity="0.18"
+        stroke="currentColor"
+        strokeWidth="1.85"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path d="M12.2 11.8L4.8 19.2" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+    </svg>
+  )
+}
 
 const VIEWER_PAPERS: { key: ViewerPaper; name: string }[] = [
   { key: 'grid', name: '方格暖白' },
@@ -49,9 +78,9 @@ function loadSavedPaper(): ViewerPaper {
 
 function quoteFontSize(text: string): string {
   const len = Array.from(text).length
-  if (len > 48) return '20px'
-  if (len > 24) return '22.5px'
-  return '24.5px'
+  if (len > 48) return '17px'
+  if (len > 24) return '18.5px'
+  return '20.5px'
 }
 
 export function Viewer({
@@ -63,12 +92,14 @@ export function Viewer({
   mood,
   recentComments,
   onChange,
+  onPinComment,
   onClose,
 }: Props) {
   const [closing, triggerClose] = useClosing(onClose, 220)
   const [draft, setDraft] = useState<string | null>(null)
   const [paper, setPaper] = useState<ViewerPaper>(loadSavedPaper)
   const [bouncing, setBouncing] = useState(false)
+  const [savingCard, setSavingCard] = useState(false)
 
   const openedAt = useRef(Date.now())
   const dice = useRef<HTMLSpanElement>(null)
@@ -161,6 +192,7 @@ export function Viewer({
       recentComments,
       library: others,
     })
+    hapticTap(10)
     onChange(next)
     setDraft(null)
     spin(dice.current)
@@ -189,8 +221,43 @@ export function Viewer({
     }
   }
 
+  const saveCard = async () => {
+    if (savingCard) return
+    setSavingCard(true)
+    try {
+      const canvas = await renderStickerCard({
+        imgId: item.imgId,
+        itemName,
+        comment: comment.trim(),
+        paper,
+        pageDate,
+        weather,
+        mood,
+        capturedAt: at,
+      })
+      const blob = await canvasToBlob(canvas, 'image/png')
+      const safeName = itemName.replace(/[\\/:*?"<>|\s]+/g, '').slice(0, 16) || '贴纸'
+      const filename = `拾光单卡-${pageDate ?? 'card'}-${safeName}.png`
+      const result = await shareFile(blob, filename, `${itemName} · 拾光单卡`)
+      if (result === 'saved') toast('已保存拾光单卡')
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '单卡生成失败，请稍后再试')
+    } finally {
+      setSavingCard(false)
+    }
+  }
+
+  const pinComment = () => {
+    const text = comment.trim()
+    if (!onPinComment || !text || closing) return
+    hapticTap(10)
+    onPinComment(text)
+    triggerClose()
+  }
+
   const tapSpecimen = (e: React.MouseEvent) => {
     e.stopPropagation()
+    hapticTap(10)
     setBouncing(true)
     if (bounceTimer.current) clearTimeout(bounceTimer.current)
     bounceTimer.current = setTimeout(() => setBouncing(false), 280)
@@ -234,7 +301,7 @@ export function Viewer({
         </button>
       </header>
 
-      {/* 上方紧凑标本展示区（物品面积缩小为精致藏品底座） */}
+      {/* 上半区：放大的贴纸标本展示区（与下方 tips 约 50/50 均分） */}
       <div className="sview-stage">
         <div
           ref={specimenRef}
@@ -278,7 +345,7 @@ export function Viewer({
         </div>
       </div>
 
-      {/* 下方大幅手账便签纸卡主角（占屏 60%+） */}
+      {/* 下半区：紧凑精致的手账便签 tips 纸卡（与上方贴纸约 50/50 均分） */}
       <div className={'sview-stack sview-paper-' + paper} onClick={(e) => e.stopPropagation()}>
         <i className="sview-card-back" aria-hidden="true" />
         <span className="sview-washi-wrap" aria-hidden="true">
@@ -423,7 +490,7 @@ export function Viewer({
             )}
           </div>
 
-          {/* 纸卡底部操作栏：换一句 / 改一改 / 复制（浏览态显示） */}
+          {/* 纸卡底部操作栏：换一句 / 改一改 / 复制 / 贴页内(可选) / 存单卡（浏览态显示） */}
           {!editing && (
             <div className="sview-toolbar">
               <button
@@ -449,6 +516,22 @@ export function Viewer({
               >
                 <Icon name="copy" size={15} />
                 复制
+              </button>
+              {onPinComment && comment.trim() && (
+                <button type="button" className="sview-action" onClick={pinComment}>
+                  <PinSvg />
+                  贴页内
+                </button>
+              )}
+              <button
+                type="button"
+                className="sview-action sview-action-save"
+                disabled={savingCard}
+                aria-busy={savingCard}
+                onClick={() => void saveCard()}
+              >
+                {savingCard ? <span className="sview-spinner" aria-hidden="true" /> : <Icon name="download" size={15} />}
+                {savingCard ? '生成中' : '存单卡'}
               </button>
             </div>
           )}

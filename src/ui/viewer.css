@@ -1,5 +1,5 @@
 /* ==========================================================================
-   拾光便签查看页（Viewer）—— 紧凑标本徽章 + 放大的手账便签纸卡主角
+   拾光便签查看页（Viewer）—— 贴纸大图与手账便签 tips 约 50/50 均分展示
    全部使用独立 .sview / .sview-* 命名空间，不污染全局 styles.css
    ========================================================================== */
 
@@ -171,18 +171,19 @@
   }
 }
 
-/* ---------- 顶部紧凑物品标本区（145px ~ 175px，编辑时自动折叠） ---------- */
+/* ---------- 上半区：放大贴纸展示台（占正文区约 50%，编辑时自动折叠） ---------- */
 
 .sview-stage {
-  flex: 0 0 auto;
-  height: 166px;
-  padding: 2px 18px 8px;
+  flex: 1 1 0;
+  min-height: 0;
+  padding: 6px 18px 8px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 10px;
   transition:
+    flex 0.28s var(--out),
     height 0.28s var(--out),
     padding 0.28s var(--out),
     gap 0.28s var(--out);
@@ -190,16 +191,19 @@
 
 .sview-specimen {
   position: relative;
-  width: 124px;
-  height: 124px;
-  flex: none;
-  perspective: 620px;
+  flex: 1 1 0;
+  min-height: 140px;
+  width: min(100%, 340px);
+  max-height: 320px;
+  perspective: 680px;
   touch-action: none;
   cursor: grab;
   animation: sview-specimen-in 0.48s var(--spring) 0.04s backwards;
   transition:
     width 0.28s var(--out),
-    height 0.28s var(--out);
+    height 0.28s var(--out),
+    min-height 0.28s var(--out),
+    max-height 0.28s var(--out);
 }
 
 .sview-specimen:active {
@@ -279,7 +283,7 @@
   z-index: 1;
   width: 100%;
   height: 100%;
-  padding: 6px;
+  padding: 14px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -288,10 +292,10 @@
 
 @keyframes sview-float {
   from {
-    transform: translateY(2px) rotate(-1.6deg);
+    transform: translateY(2px) rotate(-1.4deg);
   }
   to {
-    transform: translateY(-3.5px) rotate(1.8deg);
+    transform: translateY(-4px) rotate(1.6deg);
   }
 }
 
@@ -299,12 +303,12 @@
   display: block;
   width: auto;
   height: auto;
-  max-width: 112px;
-  max-height: 112px;
+  max-width: 100%;
+  max-height: 100%;
   object-fit: contain;
   filter:
-    drop-shadow(0 5px 10px rgba(74, 48, 24, 0.22))
-    drop-shadow(0 1.5px 2px rgba(74, 48, 24, 0.14));
+    drop-shadow(0 8px 16px rgba(74, 48, 24, 0.22))
+    drop-shadow(0 2px 4px rgba(74, 48, 24, 0.14));
   pointer-events: none;
   transition:
     max-width 0.28s var(--out),
@@ -376,7 +380,8 @@
 
 /* 编辑态或超矮视口（软键盘升起时）：自动将标本区折叠为横向紧凑栏，给输入框让出充足空间 */
 .sview.is-editing .sview-stage {
-  height: 70px;
+  flex: 0 0 auto;
+  height: 68px;
   flex-direction: row;
   justify-content: flex-start;
   padding: 0 18px 6px;
@@ -384,8 +389,15 @@
 }
 
 .sview.is-editing .sview-specimen {
-  width: 58px;
-  height: 58px;
+  flex: 0 0 56px;
+  width: 56px;
+  height: 56px;
+  min-height: 56px;
+  max-height: 56px;
+}
+
+.sview.is-editing .sview-float {
+  padding: 5px;
 }
 
 .sview.is-editing .sview-pedestal {
@@ -402,8 +414,8 @@
 }
 
 .sview.is-editing .sview-sticker-img {
-  max-width: 46px;
-  max-height: 46px;
+  max-width: 44px;
+  max-height: 44px;
 }
 
 .sview.is-editing .sview-pills {
@@ -412,7 +424,11 @@
   min-width: 0;
 }
 
-/* ---------- 放大的手账便签纸卡主角区（占屏 60%+） ---------- */
+.sview.is-editing .sview-stack {
+  flex: 1 1 0;
+}
+
+/* ---------- 下半区：紧凑精致的手账便签纸卡区（约 50% 均分） ---------- */
 
 .sview-stack {
   --p-bg: #fffaf2;
@@ -426,7 +442,7 @@
   --p-rule: rgba(212, 192, 166, 0.48);
 
   position: relative;
-  flex: 1;
+  flex: 0.96 1 0;
   min-height: 0;
   margin: 6px 16px calc(14px + var(--safe-b));
   display: flex;
@@ -632,7 +648,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 16px 18px 10px;
+  padding: 12px 16px 8px;
   border-bottom: 1.2px dashed var(--p-border);
 }
 
@@ -779,7 +795,7 @@
   min-height: 0;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-  padding: 18px 22px 14px;
+  padding: 10px 18px 8px;
   display: flex;
   flex-direction: column;
 }
@@ -826,7 +842,7 @@
 .sview-quote-frame {
   position: relative;
   margin: auto 0;
-  padding: 12px 10px 6px;
+  padding: 6px 8px 4px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -835,8 +851,8 @@
 }
 
 .sview-qmark {
-  font-size: 46px;
-  line-height: 0.75;
+  font-size: 34px;
+  line-height: 0.72;
   color: var(--p-accent);
   opacity: 0.3;
   user-select: none;
@@ -845,22 +861,22 @@
 
 .sview-qmark-open {
   align-self: flex-start;
-  margin: 0 0 4px -2px;
+  margin: 0 0 2px -2px;
 }
 
 .sview-qmark-close {
   align-self: flex-end;
-  margin: 6px -2px 0 0;
+  margin: 4px -2px 0 0;
 }
 
 .sview-quote {
   margin: 0;
   max-width: 100%;
-  padding: 2px 8px;
-  font-size: var(--quote-size, 23.5px);
+  padding: 2px 6px;
+  font-size: var(--quote-size, 20px);
   font-weight: 600;
-  line-height: 1.8;
-  letter-spacing: 0.4px;
+  line-height: 1.65;
+  letter-spacing: 0.35px;
   color: var(--p-ink);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -875,15 +891,15 @@
 .sview-empty-prompt {
   margin: auto 0;
   width: 100%;
-  padding: 26px 18px;
-  border-radius: 18px;
+  padding: 18px 16px;
+  border-radius: 16px;
   border: 1.5px dashed var(--p-border);
   background: rgba(255, 255, 255, 0.36);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 8px;
   text-align: center;
   color: var(--p-sub);
   transition:
@@ -899,8 +915,8 @@
 }
 
 .sview-empty-icon {
-  width: 40px;
-  height: 40px;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
   background: var(--p-accent-soft);
   color: var(--p-accent);
@@ -911,8 +927,8 @@
 
 .sview-empty-text {
   margin: 0;
-  font-size: 20px;
-  line-height: 1.65;
+  font-size: 17px;
+  line-height: 1.58;
   font-weight: 600;
   color: var(--p-sub);
 }
@@ -923,9 +939,9 @@
   align-items: center;
   justify-content: center;
   gap: 10px;
-  width: 68%;
-  max-width: 210px;
-  margin-top: 14px;
+  width: 64%;
+  max-width: 190px;
+  margin-top: 8px;
   color: var(--p-accent);
   opacity: 0.55;
   pointer-events: none;
@@ -952,16 +968,16 @@
 .sview-textarea {
   flex: 1;
   width: 100%;
-  min-height: 96px;
-  padding: 12px 14px;
-  border-radius: 16px;
+  min-height: 76px;
+  padding: 10px 12px;
+  border-radius: 14px;
   border: 1.6px solid var(--p-accent);
   background: rgba(255, 255, 255, 0.68);
   box-shadow: inset 0 2px 6px rgba(74, 48, 24, 0.04);
   color: var(--p-ink);
-  font-size: 21px;
+  font-size: 18px;
   font-weight: 600;
-  line-height: 1.72;
+  line-height: 1.62;
   letter-spacing: 0.3px;
   resize: none;
   outline: none;
@@ -1034,26 +1050,27 @@
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 10px 16px 14px;
+  gap: 6px;
+  padding: 8px 12px 11px;
   border-top: 1px solid rgba(190, 162, 130, 0.28);
   background: linear-gradient(to bottom, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.42));
 }
 
 .sview-action {
-  flex: 1;
+  flex: 1 1 0;
+  min-width: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  height: 40px;
-  padding: 0 12px;
+  gap: 4px;
+  height: 36px;
+  padding: 0 8px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.82);
   border: 1.3px solid var(--p-border);
   box-shadow: 0 2px 6px rgba(74, 48, 24, 0.06);
   color: var(--p-ink);
-  font-size: 13.5px;
+  font-size: 12.5px;
   font-weight: 700;
   white-space: nowrap;
   transition:
@@ -1061,6 +1078,15 @@
     background-color 0.2s,
     border-color 0.2s,
     opacity 0.2s;
+}
+
+.sview-action svg {
+  flex: none;
+}
+
+.sview-action:disabled {
+  opacity: 0.48;
+  cursor: default;
 }
 
 .sview-action:active:not(:disabled) {
@@ -1073,33 +1099,94 @@
   color: var(--p-stamp);
 }
 
+.sview-action-save {
+  background: rgba(255, 252, 246, 0.94);
+  border-color: var(--p-accent);
+  color: var(--p-stamp);
+}
+
+.sview-spinner {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1.8px solid currentColor;
+  border-right-color: transparent;
+  display: inline-block;
+  flex: none;
+  animation: sview-spin 0.72s linear infinite;
+}
+
+@keyframes sview-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .sview-dice {
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
 
-/* 小高度屏幕兜底适配 */
+/* 窄屏（含 360px 机型）下自动切为紧凑上下图标+文案按键，4~5 键均不折行不溢出 */
+@media (max-width: 430px) {
+  .sview-toolbar {
+    gap: 5px;
+    padding: 7px 10px 10px;
+  }
+  .sview-action {
+    flex-direction: column;
+    gap: 2px;
+    height: 46px;
+    padding: 4px 2px;
+    border-radius: 14px;
+    font-size: 11px;
+    line-height: 1.15;
+  }
+}
+
+/* 小高度屏幕兜底适配：保持贴纸与便签接近 50/50 均分且不溢出 */
 @media (max-height: 620px) {
   .sview-stage {
-    height: 126px;
-    gap: 5px;
+    flex: 0.95 1 0;
+    padding: 2px 16px 6px;
+    gap: 6px;
   }
   .sview-specimen {
-    width: 92px;
-    height: 92px;
+    min-height: 110px;
+    max-height: 210px;
   }
   .sview-pedestal {
     border-radius: 26px;
   }
-  .sview-sticker-img {
-    max-width: 80px;
-    max-height: 80px;
+  .sview-float {
+    padding: 10px;
+  }
+  .sview-stack {
+    flex: 1 1 0;
+    margin: 4px 14px calc(10px + var(--safe-b));
+  }
+  .sview-card-head {
+    padding: 9px 14px 6px;
+  }
+  .sview-toolbar {
+    padding: 6px 10px 9px;
+  }
+  .sview-action {
+    height: 34px;
+  }
+}
+
+@media (max-width: 430px) and (max-height: 620px) {
+  .sview-action {
+    height: 42px;
+    font-size: 10.5px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sview-float {
+  .sview-float,
+  .sview-spinner {
     animation: none !important;
   }
 }
