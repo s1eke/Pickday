@@ -1,0 +1,440 @@
+/* 只读翻页手账本模式（FlipbookReader）：实体纸质本感、横滑翻页、底部进度条与减弱动态效果支持 */
+
+.flipbook {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  max-width: 560px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  background: radial-gradient(circle at 50% 24%, #fdf6ec 0%, #f5e9d7 100%);
+  animation: fb-fade-in 0.24s var(--out) backwards;
+}
+
+@media (min-width: 561px) {
+  .flipbook {
+    box-shadow: 0 0 40px rgba(80, 50, 20, 0.14);
+  }
+}
+
+.flipbook.closing {
+  animation: fb-fade-out 0.18s ease forwards;
+}
+
+@keyframes fb-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+@keyframes fb-fade-out {
+  to {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* ---------- 顶栏 ---------- */
+.fb-topbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: calc(6px + var(--safe-t)) 12px 6px;
+  min-height: calc(50px + var(--safe-t));
+}
+
+.fb-back {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 36px;
+  padding: 0 8px 0 4px;
+  border-radius: 14px;
+  font-weight: 600;
+  font-size: 14.5px;
+  color: #7d6756;
+  transition: transform 0.18s var(--spring), background-color 0.18s;
+}
+
+.fb-back:active {
+  transform: scale(0.93);
+  background: rgba(125, 103, 86, 0.1);
+}
+
+.fb-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.2;
+}
+
+.fb-title-main {
+  font-weight: 700;
+  font-size: 15.5px;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.fb-title-main small {
+  font-weight: 500;
+  color: var(--sub);
+  font-size: 12px;
+  margin-left: 4px;
+}
+
+.fb-edit-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 17px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(229, 143, 107, 0.36);
+  transition: transform 0.2s var(--spring), opacity 0.18s;
+}
+
+.fb-edit-btn:active {
+  transform: scale(0.93);
+}
+
+/* ---------- 纸本展示舞台 ---------- */
+.fb-viewport {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 18px 10px;
+  overflow: hidden;
+  touch-action: pan-y;
+}
+
+.fb-book-shell {
+  position: relative;
+  will-change: transform, opacity;
+  transition: transform 0.26s var(--out);
+}
+
+.fb-book-shell.dragging {
+  transition: none;
+}
+
+.fb-book-shell.flip-next {
+  animation: fb-flip-next 0.28s var(--out);
+}
+
+.fb-book-shell.flip-prev {
+  animation: fb-flip-prev 0.28s var(--out);
+}
+
+@keyframes fb-flip-next {
+  from {
+    opacity: 0.45;
+    transform: translateX(34px) rotate(1.1deg) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) rotate(0deg) scale(1);
+  }
+}
+
+@keyframes fb-flip-prev {
+  from {
+    opacity: 0.45;
+    transform: translateX(-34px) rotate(-1.1deg) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) rotate(0deg) scale(1);
+  }
+}
+
+/* 装订书页叠层效果（右侧与底部的纸页厚度） */
+.fb-paper-stack {
+  position: relative;
+  border-radius: 4px 10px 10px 4px;
+}
+
+.fb-paper-stack::before,
+.fb-paper-stack::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.fb-paper-stack::before {
+  transform: translate(5px, 4px);
+  background: #f3e6d3;
+  border: 1px solid rgba(154, 134, 116, 0.22);
+  z-index: 0;
+}
+
+.fb-paper-stack::after {
+  transform: translate(2.5px, 2px);
+  background: #faf1e3;
+  border: 1px solid rgba(154, 134, 116, 0.24);
+  z-index: 1;
+}
+
+.fb-stage-box {
+  position: relative;
+  z-index: 2;
+  border-radius: 4px 10px 10px 4px;
+  overflow: hidden;
+  box-shadow:
+    0 12px 30px rgba(80, 50, 20, 0.18),
+    0 2px 6px rgba(80, 50, 20, 0.1),
+    0 0 0 1px rgba(120, 90, 60, 0.1);
+}
+
+/* 左侧书脊装订压痕光影 */
+.fb-spine {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 14px;
+  z-index: 5;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    rgba(92, 62, 36, 0.18) 0%,
+    rgba(92, 62, 36, 0.06) 38%,
+    rgba(255, 255, 255, 0.22) 64%,
+    transparent 100%
+  );
+}
+
+.fb-stage {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  overflow: hidden;
+}
+
+.fb-stage .fb-stroke {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.fb-stage .fb-item {
+  position: absolute;
+  transform-origin: 50% 50%;
+  pointer-events: none;
+}
+
+.fb-stage .fb-item .tip {
+  white-space: pre;
+  box-sizing: border-box;
+}
+
+.fb-stage .fb-item.tappable {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.fb-stage .fb-item-inner {
+  transition: transform 0.18s var(--spring);
+}
+
+.fb-stage .fb-item.tappable:active .fb-item-inner {
+  transform: scale(0.95);
+}
+
+.fb-stage .sticker-img.flipped {
+  transform: scaleX(-1);
+}
+
+.fb-page-head {
+  pointer-events: none;
+}
+
+.fb-page-head .ph-mood {
+  pointer-events: none;
+  gap: 5px;
+}
+
+/* 贴纸可点评语轻角标提示 */
+.fb-stage-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 14px;
+  opacity: 0.48;
+  pointer-events: none;
+}
+
+/* ---------- 底部导航与进度条 ---------- */
+.fb-dock {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 16px calc(12px + var(--safe-b));
+  background: rgba(255, 250, 242, 0.9);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border-top: 1px solid var(--line);
+}
+
+.fb-nav-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.fb-arrow {
+  flex: none;
+  width: 40px;
+  height: 36px;
+  border-radius: 18px;
+  background: #fff;
+  border: 1.5px solid var(--line);
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.18s var(--spring), background-color 0.18s;
+}
+
+.fb-arrow:active:not(:disabled) {
+  transform: scale(0.9);
+  background: #fff3e4;
+}
+
+.fb-pill-wrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.fb-date-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: #f7ecdc;
+  border: 1px solid rgba(222, 204, 182, 0.75);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  max-width: 100%;
+  white-space: nowrap;
+}
+
+.fb-counter {
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.fb-hint {
+  font-size: 11px;
+  color: var(--sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.fb-scrubber-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px;
+}
+
+.fb-edge-date {
+  flex: none;
+  font-size: 11px;
+  color: var(--sub);
+  font-variant-numeric: tabular-nums;
+}
+
+.fb-scrubber {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+/* ---------- 空态 ---------- */
+.fb-empty-state {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  text-align: center;
+  color: var(--sub);
+}
+
+.fb-empty-state p {
+  margin: 0;
+  font-size: 14.5px;
+}
+
+@media (max-width: 360px) {
+  .fb-topbar {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+  .fb-edit-btn {
+    padding: 0 10px;
+    font-size: 12.5px;
+  }
+  .fb-viewport {
+    padding: 4px 12px 8px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flipbook,
+  .flipbook.closing,
+  .fb-book-shell.flip-next,
+  .fb-book-shell.flip-prev {
+    animation: none !important;
+  }
+  .fb-book-shell,
+  .fb-stage .fb-item-inner {
+    transition: none !important;
+  }
+}

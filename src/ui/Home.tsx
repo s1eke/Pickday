@@ -6,6 +6,8 @@ import { canvasToBlob, renderPage } from '../lib/render'
 import { getThumb, loadLibrary, saveThumb } from '../lib/store'
 import type { Page, StickerMeta } from '../lib/types'
 import { AppLogo } from './Logo'
+import { CollectionExportSheet } from './CollectionExportSheet'
+import { FlipbookReader } from './FlipbookReader'
 import { MonthlyPosterSheet } from './MonthlyPosterSheet'
 import { cssVars, flash, spin } from './fx'
 import './home-extra.css'
@@ -234,9 +236,10 @@ interface Props {
   library?: StickerMeta[]
   onOpen: (date: string) => void
   onCapture: () => void
+  onOpenReader?: (date?: string) => void
 }
 
-export function Home({ pages, library, onOpen, onCapture }: Props) {
+export function Home({ pages, library, onOpen, onCapture, onOpenReader }: Props) {
   const today = dateKey()
   const byDate = useMemo(() => new Map(pages.map((p) => [p.date, p])), [pages])
   const todayPage = byDate.get(today)
@@ -292,6 +295,16 @@ export function Home({ pages, library, onOpen, onCapture }: Props) {
   const monthPrefix = `${ym.y}-${pad2(ym.m + 1)}-`
   const hasMonthPages = useMemo(() => pages.some((p) => p.date.startsWith(monthPrefix)), [pages, monthPrefix])
   const [posterOpen, setPosterOpen] = useState(false)
+  const [exportOpen, setExportOpen] = useState(false)
+  const [localReaderOpen, setLocalReaderOpen] = useState(false)
+
+  const handleOpenReader = () => {
+    if (onOpenReader) {
+      onOpenReader()
+    } else {
+      setLocalReaderOpen(true)
+    }
+  }
 
   // 记忆卡池（pages.length >= 3 时显示；优先「那年今日」，否则按当天日期稳定抽取历史页）
   const [shuffleStep, setShuffleStep] = useState(0)
@@ -514,6 +527,29 @@ export function Home({ pages, library, onOpen, onCapture }: Props) {
         </div>
       </section>
 
+      {pages.length > 0 && (
+        <div className="home-quick-bar">
+          <button type="button" className="home-quick-btn" onClick={handleOpenReader}>
+            <span className="home-quick-icon">
+              <Icon name="journal" size={18} />
+            </span>
+            <span className="home-quick-text">
+              <b>翻阅手账本</b>
+              <span>共 {pages.length} 页 · 只读翻页</span>
+            </span>
+          </button>
+          <button type="button" className="home-quick-btn alt" onClick={() => setExportOpen(true)}>
+            <span className="home-quick-icon">
+              <Icon name="archive" size={18} />
+            </span>
+            <span className="home-quick-text">
+              <b>合集 / PDF</b>
+              <span>九宫格拼图 · A5 打印</span>
+            </span>
+          </button>
+        </div>
+      )}
+
       {memoryState && (
         <MemoryCard
           page={memoryState.page}
@@ -653,6 +689,27 @@ export function Home({ pages, library, onOpen, onCapture }: Props) {
           pages={pages}
           library={effectiveLibrary}
           onClose={() => setPosterOpen(false)}
+        />
+      )}
+
+      {exportOpen && (
+        <CollectionExportSheet
+          pages={pages}
+          defaultYear={ym.y}
+          defaultMonth={ym.m + 1}
+          onClose={() => setExportOpen(false)}
+        />
+      )}
+
+      {localReaderOpen && !onOpenReader && (
+        <FlipbookReader
+          pages={pages}
+          library={effectiveLibrary}
+          onEditPage={(date) => {
+            setLocalReaderOpen(false)
+            onOpen(date)
+          }}
+          onClose={() => setLocalReaderOpen(false)}
         />
       )}
     </div>

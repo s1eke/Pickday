@@ -38,6 +38,78 @@
   background: rgba(229, 143, 107, 0.24);
 }
 
+/* ---------- 快捷操作条：翻阅手账本 / 合集 PDF ---------- */
+.home-quick-bar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 0 16px 14px;
+}
+
+.home-quick-btn {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  box-shadow: 0 1px 0 rgba(80, 50, 20, 0.04);
+  text-align: left;
+  transition:
+    transform 0.2s var(--spring),
+    background-color 0.2s,
+    border-color 0.2s;
+}
+
+.home-quick-btn:active {
+  transform: scale(0.96);
+  background: #fff4e6;
+}
+
+.home-quick-icon {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(229, 143, 107, 0.14);
+  color: #c2653f;
+}
+
+.home-quick-btn.alt .home-quick-icon {
+  background: rgba(168, 220, 207, 0.26);
+  color: #3f7d6e;
+}
+
+.home-quick-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+
+.home-quick-text b {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.home-quick-text span {
+  font-size: 11px;
+  color: var(--sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* ---------- 记忆卡片（那年今日 / 随手翻一页） ---------- */
 .memory-card {
   display: flex;
@@ -531,6 +603,20 @@
   .cal-head .cal-summary-btn {
     padding: 0 9px;
     font-size: 12px;
+  }
+  .home-quick-bar {
+    gap: 8px;
+  }
+  .home-quick-btn {
+    padding: 9px 10px;
+    gap: 7px;
+  }
+  .home-quick-icon {
+    width: 30px;
+    height: 30px;
+  }
+  .home-quick-text b {
+    font-size: 13px;
   }
   .memory-card {
     padding: 10px 10px 10px 12px;
