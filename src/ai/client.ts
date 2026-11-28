@@ -1,24 +1,29 @@
-// 主线程侧的 Worker 封装（含按需高清分割模型自动同步与无缝降级）
+// 主线程侧的 Worker 封装
+import { del as idbDel } from 'idb-keyval'
 import type { VisionClassifyOutput } from './cls-engine'
-import {
-  STANDARD_SEG_SPEC,
-  getPreferredSegMode,
-  loadHdModelBytes,
-  setPreferredSegMode,
-  type SegModelMode,
-  type SegModelSpec,
-} from './hd-model'
-
-export type { SegModelMode, SegModelSpec }
 
 let worker: Worker | null = null
 let seq = 0
+let legacyCleaned = false
 const pending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>()
-let syncedSpec: SegModelSpec | null = null
-let syncPromise: Promise<SegModelSpec> | null = null
 
 function resolveAppBase(): string {
   return new URL(import.meta.env.BASE_URL, document.baseURI).href
+}
+
+/** 静默回收旧版本遗留的 42 MB 按需高清模型缓存，避免占用用户设备空间 */
+function cleanupLegacyHdModelCache(): void {
+  if (legacyCleaned) return
+  legacyCleaned = true
+  try {
+    globalThis.localStorage?.removeItem('pickday:seg-model-mode')
+  } catch {
+    // ignore storage errors
+  }
+  if (typeof caches !== 'undefined') {
+    caches.delete('pickday-hd-model-v1').catch(() => undefined)
+  }
+  idbDel('pickday:hd-seg-model-v1').catch(() => undefined)
 }
 
 function getWorker(): Worker {
@@ -35,8 +40,6 @@ function getWorker(): Worker {
     for (const p of pending.values()) p.reject(new Error(e.message || 'AI 模块加载失败'))
     pending.clear()
     worker = null
-    syncedSpec = null
-    syncPromise = null
   }
   // base 用相对路径打包，Worker 里拿不到页面地址，所以由主线程算好传进去
   call('init', { base: resolveAppBase() })
@@ -62,71 +65,15 @@ function call<T>(type: string, payload: object = {}, transfer: Transferable[] = 
   })
 }
 
-async function applyModeToWorker(mode: SegModelMode): Promise<SegModelSpec> {
-  getWorker()
-  if (mode === 'hd') {
-    try {
-      const bytes = await loadHdModelBytes(resolveAppBase())
-      if (bytes && bytes.byteLength > 0) {
-        const spec = await call<SegModelSpec>(
-          'setSegModel',
-          { mode: 'hd', modelBytes: bytes },
-          [bytes],
-          90_000,
-        )
-        syncedSpec = spec
-        return spec
-      }
-    } catch {
-      // 高清模型读取或会话创建失败时静默回退到标准内置模型
-    }
-  }
-  try {
-    const spec = await call<SegModelSpec>('setSegModel', { mode: 'standard', modelBytes: null }, [], 30_000)
-    syncedSpec = spec
-    return spec
-  } catch {
-    syncedSpec = { ...STANDARD_SEG_SPEC }
-    return syncedSpec
-  }
-}
-
-/** 启动或重建 Worker 后，自动按用户偏好同步高清/标准分割模型；若高清模型缺失则无缝降级为标准模型 */
-function ensureSegModeSynced(): Promise<SegModelSpec> {
-  if (syncedSpec && worker) return Promise.resolve(syncedSpec)
-  if (!syncPromise) {
-    syncPromise = applyModeToWorker(getPreferredSegMode()).finally(() => {
-      syncPromise = null
-    })
-  }
-  return syncPromise
-}
-
-/** 获取当前实际生效的分割模型规格（尺寸与归一化参数），调用前自动同步用户偏好的高清模式 */
-export async function getSegSpec(): Promise<SegModelSpec> {
-  return ensureSegModeSynced()
-}
-
-/** 切换分割模型模式（'standard' | 'hd'）；若目标为 'hd' 但缓存不存在，则无缝回退至 'standard' */
-export async function setSegModelMode(mode: SegModelMode): Promise<SegModelSpec> {
-  if (syncPromise) {
-    await syncPromise.catch(() => undefined)
-  }
-  const spec = await applyModeToWorker(mode)
-  setPreferredSegMode(spec.mode)
-  return spec
-}
-
 /** 空闲时提前把模型加载好（顺便让 Service Worker 把模型与词表缓存下来，之后离线可用） */
 export async function warmup(): Promise<void> {
+  cleanupLegacyHdModelCache()
   getWorker()
-  await ensureSegModeSynced().catch(() => undefined)
   return call<void>('warmup').catch(() => undefined)
 }
 
 export async function segment(data: Float32Array, size: number): Promise<{ mask: Float32Array; peak: number }> {
   getWorker()
-  await ensureSegModeSynced().catch(() => undefined)
   return call('segment', { data, size }, [data.buffer], 90_000) // 首次可能要现下载或编译模型，给宽一点
 }
 

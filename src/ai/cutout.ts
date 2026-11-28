@@ -1,9 +1,9 @@
-// 抠图管线：照片 → 原生 ML Kit（保留高清 ≤1024px）或双阶段 Letterbox 分割（TRACER-TE3 / HD IS-Net）
+// 抠图管线：照片 → 原生 ML Kit（保留高清 ≤1024px）或双阶段 Letterbox 分割（TRACER-TE3）
 // → 双阈值滞后多区块筛选 → Worker 离线程 6 阶段 2nd-Pass 精细化（Auto-Trimap + 2-Pass 引导滤波 + 色线 Matting + 5 层金字塔去杂色）
 // → 精确 2D EDT SDF 模切白边贴纸
 import { nativeSubjectMask } from '../lib/native-cutout'
 import { isNative } from '../lib/platform'
-import { type SegModelSpec, getSegSpec, segment } from './client'
+import { segment } from './client'
 import {
   type CandidateBlob,
   type LetterboxSpec,
@@ -30,13 +30,6 @@ export type { CandidateBlob }
 
 /** 原图长宽比下的工作软蒙版长边尺寸（提升至 768，完整保留 Pass-2 高清细节与 WYSIWYG 边缘） */
 const MASK_MAX_SIDE = 768
-
-const FALLBACK_SEG_SPEC: SegModelSpec = {
-  mode: 'standard',
-  inputSize: SEG_INPUT_SIZE,
-  mean: [0.485, 0.456, 0.406],
-  std: [0.229, 0.224, 0.225],
-}
 
 export type StickerStyle = 'outline' | 'cream' | 'stamp' | 'clean' | 'polaroid'
 
@@ -136,27 +129,14 @@ export async function decodePhoto(blob: Blob, maxSide = 1280): Promise<HTMLCanva
   return c
 }
 
-async function resolveSegSpec(): Promise<SegModelSpec> {
-  try {
-    const spec = await getSegSpec()
-    if (spec && spec.inputSize > 0 && spec.mean?.length === 3 && spec.std?.length === 3) {
-      return spec
-    }
-  } catch {
-    // fallback to standard spec
-  }
-  return FALLBACK_SEG_SPEC
-}
-
 /**
- * 保持长宽比将原图指定区域绘制到 spec.inputSize 正方形，边缘延拓补齐后按模型 mean/std 转为 NCHW 张量
+ * 保持长宽比将原图指定区域绘制到 SEG_INPUT_SIZE 正方形，边缘延拓补齐后按 ImageNet mean/std 转为 NCHW 张量
  */
 function toLetterboxSegTensor(
   src: HTMLCanvasElement,
   crop: Box,
-  segSpec: SegModelSpec,
 ): { tensor: Float32Array; spec: LetterboxSpec } {
-  const size = segSpec.inputSize
+  const size = SEG_INPUT_SIZE
   const spec = computeLetterbox(crop.w, crop.h, size)
   const c = makeCanvas(size, size)
   const ctx = c.getContext('2d', { willReadFrequently: true })!
@@ -165,7 +145,7 @@ function toLetterboxSegTensor(
   const imgData = ctx.getImageData(0, 0, size, size)
   fillLetterboxPaddingRgba(imgData.data, spec)
   return {
-    tensor: rgbaToNchwTensor(imgData.data, size, size, segSpec.mean, segSpec.std),
+    tensor: rgbaToNchwTensor(imgData.data, size, size),
     spec,
   }
 }
@@ -418,11 +398,10 @@ export async function cutout(photo: HTMLCanvasElement): Promise<DetailedCutoutRe
     }
   }
 
-  // 2. Web Worker ONNX 分割：动态读取当前模型规格（标准 TRACER-TE3 384 或高清 IS-Net 512）
-  const segSpec = await resolveSegSpec()
+  // 2. Web Worker ONNX 分割（内置 TRACER-TE3 384x384）
   const fullBox: Box = { x: 0, y: 0, w: photo.width, h: photo.height }
-  const pass1 = toLetterboxSegTensor(photo, fullBox, segSpec)
-  const seg1 = await segment(pass1.tensor, segSpec.inputSize)
+  const pass1 = toLetterboxSegTensor(photo, fullBox)
+  const seg1 = await segment(pass1.tensor, SEG_INPUT_SIZE)
   let rawMask = unpadLetterboxMask(seg1.mask, pass1.spec, maskW, maskH)
 
   const quality1 = evaluateMaskQuality(rawMask, maskW, maskH)
@@ -440,8 +419,8 @@ export async function cutout(photo: HTMLCanvasElement): Promise<DetailedCutoutRe
     const cropBox = planSecondPassCrop(photo.width, photo.height, photoBox1, bounds1.coverage, 0.22)
     if (cropBox) {
       try {
-        const pass2 = toLetterboxSegTensor(photo, cropBox, segSpec)
-        const seg2 = await segment(pass2.tensor, segSpec.inputSize)
+        const pass2 = toLetterboxSegTensor(photo, cropBox)
+        const seg2 = await segment(pass2.tensor, SEG_INPUT_SIZE)
         rawMask = blendCropMaskIntoFull(
           rawMask,
           maskW,
@@ -517,9 +496,8 @@ export async function runBoxRecut(
     h: Math.max(16, cropY1 - cropY0),
   }
 
-  const segSpec = await resolveSegSpec()
-  const cropTensor = toLetterboxSegTensor(photo, cropBox, segSpec)
-  const seg = await segment(cropTensor.tensor, segSpec.inputSize)
+  const cropTensor = toLetterboxSegTensor(photo, cropBox)
+  const seg = await segment(cropTensor.tensor, SEG_INPUT_SIZE)
 
   // 在局部原图分辨率（长边上限 640px 兼顾锐度与速度）运行 2nd-Pass 精细化
   const refDims = computeMaskDims(cropBox.w, cropBox.h, 640)
