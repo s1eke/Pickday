@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="136dp"
+    android:height="136dp"
+    android:viewportWidth="272"
+    android:viewportHeight="272">
+    <!-- Soft warm ambient circle behind huge ~75% frameless die-cut sticker -->
+    <path
+        android:fillColor="@color/widget_stage_bg"
+        android:pathData="M136,34A102,102 0 1,1 135.99,34Z" />
+
+    <!-- Huge ~75% frameless heart-latte die-cut sticker floating directly on grid paper -->
+    <group
+        android:pivotX="136"
+        android:pivotY="144"
+        android:rotation="-2.5">
+        <!-- 2-pass physical lift shadow -->
+        <path
+            android:fillColor="#263B281B"
+            android:pathData="M48,104C48,66 218,66 218,112C250,116 250,186 206,196C194,238 72,242 54,200C38,166 48,120 48,104Z" />
+        <!-- Thick 4.5px vinyl cream-white die-cut contour -->
+        <path
+            android:fillColor="#FFFDF8"
+            android:pathData="M44,96C44,58 214,58 214,104C246,108 246,178 202,188C190,230 68,234 50,192C34,158 44,112 44,96Z" />
+        <!-- Gentle warm steam wisps -->
+        <path
+            android:pathData="M106,68Q101,56 108,45M132,64Q127,50 134,39M158,68Q153,56 160,45"
+            android:strokeWidth="3.2"
+            android:strokeLineCap="round"
+            android:strokeColor="#D99B78" />
+        <!-- Saucer -->
+        <path
+            android:fillColor="#E9D6BE"
+            android:pathData="M56,198A78,16 0 1,0 212,198A78,16 0 1,0 56,198Z"
+            android:strokeWidth="3"
+            android:strokeColor="#5A4234" />
+        <!-- Cup handle -->
+        <path
+            android:pathData="M196,124C230,124 230,174 190,176"
+            android:strokeWidth="10"
+            android:strokeLineCap="round"
+            android:strokeColor="#FFF7EB" />
+        <path
+            android:pathData="M196,124C230,124 230,174 190,176"
+            android:strokeWidth="3.2"
+            android:strokeLineCap="round"
+            android:strokeColor="#5A4234" />
+        <!-- Cup body -->
+        <path
+            android:fillColor="#FFF7EB"
+            android:pathData="M68,104H200L186,184A32,24 0 0,1 154,204H114A32,24 0 0,1 82,184Z"
+            android:strokeWidth="3.2"
+            android:strokeLineJoin="round"
+            android:strokeColor="#5A4234" />
+        <!-- Soft ceramic blush stripe -->
+        <path
+            android:fillColor="#F0CFC1"
+            android:pathData="M75,144H193L189,162H79Z" />
+        <!-- Coffee rim & heart latte art -->
+        <path
+            android:fillColor="#B97349"
+            android:pathData="M68,104A66,18 0 1,0 200,104A66,18 0 1,0 68,104Z"
+            android:strokeWidth="2.8"
+            android:strokeColor="#5A4234" />
+        <path
+            android:fillColor="#FFF5E6"
+            android:pathData="M134,113C134,113 116,104 116,96C116,91 120,88 125,90C129,91 132,94 134,97C136,94 139,91 143,90C148,88 152,91 152,96C152,104 134,113 134,113Z" />
+    </group>
+
+    <!-- Tiny translucent terracotta washi tape kissing top edge -->
+    <group
+        android:pivotX="136"
+        android:pivotY="36"
+        android:rotation="1.5">
+        <path
+            android:fillColor="#CBE58F6B"
+            android:pathData="M108,29H164L161,32.5L164,36L161,39.5L164,43H108L111,39.5L108,36L111,32.5Z" />
+        <path
+            android:pathData="M117,42L124,30M128,42L135,30M139,42L146,30M150,42L157,30"
+            android:strokeWidth="2.6"
+            android:strokeColor="#73FFFAF2" />
+    </group>
+</vector>

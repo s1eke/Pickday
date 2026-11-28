@@ -57,16 +57,35 @@
             </intent-filter>
         </receiver>
 
+        <!-- Flagship 4x2 Journal Desk Card Widget (preserves existing class name) -->
         <receiver
             android:name=".PickdayWidgetProvider"
             android:exported="true"
-            android:label="@string/app_name">
+            android:label="@string/widget_desk_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/pickday_widget_info" />
+        </receiver>
+
+        <!-- Compact 2x2 Polaroid Sticker Frame Widget -->
+        <receiver
+            android:name=".PickdayPolaroidWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_polaroid_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/pickday_widget_info" />
+                android:resource="@xml/pickday_polaroid_widget_info" />
         </receiver>
 
         <meta-data

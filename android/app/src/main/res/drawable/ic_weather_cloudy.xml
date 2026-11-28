@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="15dp"
+    android:height="15dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="@color/widget_polaroid_bg"
+        android:pathData="M6.5,18.2H17.2A3.8,3.8 0 0,0 17.5,10.7A5.2,5.2 0 0,0 7.5,9.6A4.2,4.2 0 0,0 6.5,18.2Z"
+        android:strokeWidth="1.8"
+        android:strokeLineJoin="round"
+        android:strokeColor="@color/widget_icon_ink" />
+</vector>

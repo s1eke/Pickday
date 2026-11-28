@@ -4,4 +4,8 @@
     <string name="title_activity_main">拾光</string>
     <string name="package_name">app.pickday.journal</string>
     <string name="custom_url_scheme">app.pickday.journal</string>
+    <string name="widget_desk_label">拾光 · 今日手账卡</string>
+    <string name="widget_desk_description">在桌面陈列今日手账贴纸与评语，未记录时自动漂流往日拾光记忆</string>
+    <string name="widget_polaroid_label">拾光 · 贴纸相框</string>
+    <string name="widget_polaroid_description">轻巧的桌面贴纸标本相框，随时重温今日与往日的小确幸</string>
 </resources>

@@ -151,12 +151,34 @@ function constantTimeEqual(a: string, b: string): boolean {
   return diff === 0
 }
 
+type LockChangeListener = (cfg: PrivacyLockConfig) => void
+const lockChangeListeners = new Set<LockChangeListener>()
+
+/** 订阅隐私锁配置变化（开启、关闭、修改密码或超时后立即通知） */
+export function subscribeLockChange(listener: LockChangeListener): () => void {
+  lockChangeListeners.add(listener)
+  return () => {
+    lockChangeListeners.delete(listener)
+  }
+}
+
+function notifyLockChange(cfg: PrivacyLockConfig): void {
+  for (const listener of lockChangeListeners) {
+    try {
+      listener(cfg)
+    } catch {
+      /* 单个监听回调失败不影响其余订阅者 */
+    }
+  }
+}
+
 function saveLockConfig(cfg: PrivacyLockConfig): void {
   try {
     globalThis.localStorage?.setItem(PRIVACY_LOCK_KEY, JSON.stringify(cfg))
   } catch {
     /* 隐私模式或存储受限时忽略 */
   }
+  notifyLockChange({ ...cfg })
 }
 
 export function getLockConfig(): PrivacyLockConfig {

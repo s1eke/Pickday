@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="15dp"
+    android:height="15dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#F0B14A"
+        android:pathData="M15.2,6.2A3.4,3.4 0 1,1 15.199,6.2Z"
+        android:strokeWidth="1.5"
+        android:strokeColor="@color/widget_icon_ink" />
+    <path
+        android:pathData="M15.2,2.6V4M20.2,9.6H21.6M18.7,5.6L19.7,4.6"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeColor="@color/widget_icon_ink" />
+    <path
+        android:fillColor="@color/widget_polaroid_bg"
+        android:pathData="M6.8,19.2H16.2A3.4,3.4 0 0,0 16.5,12.4A4.6,4.6 0 0,0 7.7,11.6A3.6,3.6 0 0,0 6.8,19.2Z"
+        android:strokeWidth="1.7"
+        android:strokeLineJoin="round"
+        android:strokeColor="@color/widget_icon_ink" />
+</vector>

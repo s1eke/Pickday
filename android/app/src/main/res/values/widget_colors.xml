@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Day: Warm Cream Grid Paper -->
+    <color name="widget_paper_bg">#FFFBF4</color>
+    <color name="widget_paper_grid">#73EFE2D1</color>
+    <color name="widget_paper_stroke">#D9C7B2</color>
+    <color name="widget_stage_bg">#52F1E0C7</color>
+    <color name="widget_polaroid_bg">#FFFEFA</color>
+
+    <color name="widget_ink_primary">#3F2E23</color>
+    <color name="widget_ink_secondary">#745F4F</color>
+    <color name="widget_ink_muted">#786352</color>
+
+    <!-- Strict WCAG AA terracotta CTA: #B9522D + #FFFFFF = 4.88:1 -->
+    <color name="widget_cta_bg">#B9522D</color>
+    <color name="widget_cta_ink">#FFFFFF</color>
+
+    <color name="widget_pill_bg">#F3E5D3</color>
+    <color name="widget_pill_stroke">#DFCCB5</color>
+
+    <!-- Translucent warm paper frosted pills for 2x2 corner overlays (WCAG AA >= 4.5:1 over any sticker) -->
+    <color name="widget_frosted_pill_bg">#EBFFFBF4</color>
+    <color name="widget_frosted_pill_stroke">#55D9C7B2</color>
+
+    <color name="widget_today_pill_bg">#FBEAE0</color>
+    <color name="widget_today_pill_ink">#A34725</color>
+
+    <color name="widget_memory_pill_bg">#E3F0EC</color>
+    <color name="widget_accent_memory_ink">#376E60</color>
+
+    <color name="widget_anniv_pill_bg">#FAECDA</color>
+    <color name="widget_accent_anniv_ink">#94520B</color>
+
+    <color name="widget_lock_pill_bg">#F7E5DB</color>
+    <color name="widget_lock_pill_ink">#A34725</color>
+
+    <color name="widget_accent_today">#E58F6B</color>
+    <color name="widget_quote_mark">#DFA78D</color>
+    <color name="widget_dot_empty">#E5D7C6</color>
+    <color name="widget_dot_filled">#E58F6B</color>
+    <color name="widget_dot_today_halo">#4DE58F6B</color>
+    <color name="widget_icon_ink">#5D483A</color>
+</resources>

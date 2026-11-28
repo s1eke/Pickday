@@ -6,6 +6,8 @@ import android.os.Bundle
 import android.util.Log
 import android.webkit.MimeTypeMap
 import android.webkit.WebView
+import app.pickday.journal.widget.WidgetDeepLink
+import app.pickday.journal.widget.WidgetFormatters
 import com.getcapacitor.BridgeActivity
 import com.getcapacitor.WebViewListener
 import java.io.File
@@ -21,7 +23,7 @@ class MainActivity : BridgeActivity() {
 
     private val shareExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val pendingSharedPaths = mutableListOf<String>()
-    private var pendingWidgetAction: String? = null
+    private var pendingWidgetLink: WidgetDeepLink? = null
     private var webViewPageLoaded = false
     private var lastHandledShareIntent: Intent? = null
     private var lastHandledWidgetIntent: Intent? = null
@@ -65,7 +67,7 @@ class MainActivity : BridgeActivity() {
             if (pendingSharedPaths.isNotEmpty()) {
                 dispatchPendingSharedPaths()
             }
-            if (pendingWidgetAction != null) {
+            if (pendingWidgetLink != null) {
                 dispatchPendingWidgetAction()
             }
         }
@@ -250,18 +252,21 @@ class MainActivity : BridgeActivity() {
         if (intent == null || intent === lastHandledWidgetIntent) {
             return
         }
-        val action = intent.getStringExtra(EXTRA_PICKDAY_ACTION)
-        if (action != "capture" && action != "today") {
-            return
-        }
+        val rawAction = intent.getStringExtra(EXTRA_PICKDAY_ACTION)
+        val rawDate = intent.getStringExtra(EXTRA_PICKDAY_DATE)
+        val link = WidgetFormatters.parseWidgetDeepLink(rawAction, rawDate) ?: return
+
         lastHandledWidgetIntent = intent
+        // Consume both extras immediately so Recents resume never replays stale widget actions
         intent.removeExtra(EXTRA_PICKDAY_ACTION)
-        pendingWidgetAction = action
+        intent.removeExtra(EXTRA_PICKDAY_DATE)
+
+        pendingWidgetLink = link
         runOnUiThread { dispatchPendingWidgetAction() }
     }
 
     private fun dispatchPendingWidgetAction() {
-        val action = pendingWidgetAction ?: return
+        val link = pendingWidgetLink ?: return
         if (!webViewPageLoaded) {
             return
         }
@@ -270,18 +275,26 @@ class MainActivity : BridgeActivity() {
             return
         }
 
-        pendingWidgetAction = null
+        pendingWidgetLink = null
+
+        val payload = JSONObject().apply {
+            put("action", link.action)
+            if (!link.date.isNullOrBlank()) {
+                put("date", link.date)
+            }
+        }
 
         val js = "(function(act){" +
             "window.__PICKDAY_WIDGET_ACTION__=act;" +
             "window.dispatchEvent(new CustomEvent('pickday:widget-action',{detail:act}));" +
-            "})(${JSONObject.quote(action)});"
+            "})($payload);"
 
         currentBridge.eval(js, null)
     }
 
     companion object {
         const val EXTRA_PICKDAY_ACTION = "pickday_action"
+        const val EXTRA_PICKDAY_DATE = "pickday_date"
         private const val TAG = "PickdayShare"
         private const val SHARED_DIR_NAME = "shared_imports"
         private const val MAX_SHARED_IMAGES = 6
