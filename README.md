@@ -4,11 +4,11 @@
 没有后端，照片不上传，所有数据都在本机。
 
 - **移动优先布局**：适配刘海屏安全区、软键盘、触摸手势
-- **端侧精细抠图与手动修边**：Android 原生壳优先调用 ML Kit 主体分割硬件加速，Web / PWA（及兜底）在 Web Worker 中运行升级后的 **TRACER-Efficient-3**（`seg-model.onnx`，14.2MB），可选按需下载 **IS-Net HD** 高清模型；配合等比例 Letterbox、小物体双阶段局部精修、中心先验多区块筛选、O(N) 彩色引导滤波与前景边缘去杂色；内置交互式 **修补边缘 / 手动抠图** 面板（支持连通区块一键点选、双指缩放平移与悬浮放大镜画笔擦除/恢复）
+- **端侧精细抠图与手动修边**：Android 原生壳优先调用 ML Kit 主体分割硬件加速，Web / PWA（及兜底）在 Web Worker 中运行升级后的 **TRACER-Efficient-3**（`seg-model.onnx`，14.2MB）；配合等比例 Letterbox、小物体双阶段局部精修、中心先验多区块筛选、O(N) 彩色引导滤波与前景边缘去杂色；内置交互式 **修补边缘 / 手动抠图** 面板（支持连通区块一键点选、双指缩放平移与悬浮放大镜画笔擦除/恢复）
 - **5 款贴纸样式与个人贴纸库**：支持白边贴纸、奶油手撕边、复古锯齿邮票、无边抠图、拍立得（含日期/地点水印）；支持把自拍贴纸标记为「装饰贴纸」，内置「常客图鉴」汇总高频出现的好物/宠物与可点击日期足迹
 - **开放词表中文识别、评语语气包与今日小结**：基于 **TinyCLIP ViT-40M/32**（`vision-encoder.onnx`，24.0MB）与预计算的 **773 个中文日常概念 + 10 种画面氛围**（`zh-vocab.bin` / `zh-vocab.json`），结合 512 维个人视觉记忆向量；内置 4 套评语语气包（温柔拾光 / 轻松吐槽 / 简短诗意 / 吃货日常），解析 EXIF 拍摄时间对齐手账日期，并支持在编辑页一键生成「今日小结」便签
 - **手账编辑器**：一天一页，支持拖动、双指缩放旋转、磁吸对齐、元素锁定、水平翻转、撤销/重做、4 套一键自动排版预设（拍立得散落 / 杂志拼贴 / 时间轴 / 对称网格）、置底/置顶涂鸦与整笔橡皮擦、换纸张与天气心情
-- **只读翻页本与多页合集导出**：沉浸式实体翻页手账本模式（横滑/键盘翻页、点贴纸看评语）；支持单页 1080×1800 PNG 导出、3:4 贴纸评语卡片、月度海报，以及按月/季度/全年导出纯本地 **多页 PDF 画册** 或 **长图拼贴**
+- **只读翻页本与时光合集展示**：沉浸式实体翻页手账本模式（横滑/键盘翻页、点贴纸看评语）；支持单页 1080×1800 PNG 导出、3:4 贴纸评语卡片、月度海报，以及按时间段自动收集并按版式智能精选贴纸的 **时光合集**（4 套自动排版方案、独立「换一批」精选与「换一种排法」重排、本地持久化独立展示页、轻点回看当天手账与高清 PNG 导出）
 - **本地隐私锁、智能备份与 WebDAV 云同步**：支持 4/6 位数字密码锁（加盐 SHA-256 哈希，前后台切换自动锁定）、ZIP v2 备份与冲突策略合并恢复（覆盖 / 保留较新 / 仅补齐缺失 + 可选覆盖前快照）、冗余缓存扫描清理，以及用户自备 **WebDAV** 网盘同步
 - **离线字体包与交互动效**：可选按需缓存霞鹜文楷手写字体；贴纸落纸星星、镭射倾斜预览、弹性转场，并在系统开启「减少动态效果」时自动减弱
 - **Android 原生增强**：Capacitor 打包 APK（内置原生 `SubjectCutoutPlugin`、每日定时本地提醒 `ReminderPlugin`、4×2 桌面小组件 `PickdayWidgetProvider` 与系统分享导入）
@@ -96,7 +96,7 @@ src/
   ai/
     worker.ts       Web Worker：调度主体分割与开放词表视觉推理
     client.ts       主线程侧的 Worker 封装
-    seg-engine.ts   TRACER-TE3 分割推理会话（WebGPU -> WASM 自动降级）
+    seg-engine.ts   TRACER-TE3 分割推理会话（ONNX Runtime WASM SIMD）
     mask-refine.ts  Letterbox、双阶段裁剪、连通区块评分、O(N) 彩色引导滤波与前景去杂色
     cutout.ts       抠图管线与白边 / 奶油边 / 邮票 / 无边 / 拍立得生成及毫秒级蒙版重建
     cls-engine.ts   TinyCLIP 开放词表视觉编码与 PKVC Float16 词表/氛围余弦匹配
@@ -111,8 +111,8 @@ src/
     native-extras.ts Android 每日定时提醒与桌面小组件状态同步/深链桥接
     privacy-lock.ts 本地数字密码锁（加盐 SHA-256 哈希与前后台超时锁定）
     webdav.ts       WebDAV 云端备份测试、上传与拉取合并
-    pdf-writer.ts   零依赖纯前端多页 PDF 1.4 编码器（DCTDecode JPEG）
-    collection-export.ts 多页 PDF 画册与网格长图合集导出
+    collection-layout.ts 时光合集时间范围收集、多维多样性智能精选与 4 套自动排版引擎（纯函数）
+    collection-render.ts 时光合集高清 PNG 与画廊封面缩略图渲染
     store.ts        IndexedDB 存取、ZIP v2 备份/冲突合并恢复与孤儿缓存清理
     render.ts       把手账页画到 canvas（导出、缩略图，含置底/置顶涂鸦分层）
     tipstyle.ts     文字标签和纸张的外观规格（DOM 与 canvas 共用）
@@ -120,9 +120,10 @@ src/
     backstack.ts    返回键栈管理
     version.ts      应用版本号导出（由构建期 SSOT 注入）
   ui/
-    Home.tsx          首页：今天、月历、记忆卡、搜索筛选、翻页阅读与合集导出入口
+    Home.tsx          首页：今天、月历、记忆卡、搜索筛选、翻页阅读与时光合集入口
     FlipbookReader.tsx 只读实体翻页手账本模式（横滑/键盘翻页、点贴纸看评语）
-    CollectionExportSheet.tsx 多页 PDF 画册 / 长图拼贴导出弹层
+    CollectionsSheet.tsx 时光合集中心与生成器弹层（已存合集画廊 + 时间段贴纸收集、按版式智能精选与换一批）
+    CollectionShowcase.tsx 独立合集展示页（4 套排版实时切换、换一批精选、换一种排法、纯净展示、轻点贴纸溯源与高清导出）
     Editor.tsx        手账编辑页（搭配 editor/ 子模块：手势、涂鸦橡皮擦、一键排版、贴纸搜索）
     CaptureSheet.tsx  拍照后的「做贴纸」确认、5 款样式、语气切换与语境评语流程
     MaskEditor.tsx    交互式抠图修补面板（对比背景 / 预览白边、区块点选、放大镜画笔）
@@ -131,7 +132,7 @@ src/
     LockScreen.tsx    本地隐私锁全屏解锁界面与密码设置弹层
     BackupImportSheet.tsx 备份恢复冲突预览与策略选择弹层
     ReminderCard.tsx  每日定时提醒设置与 Android 桌面小组件引导卡
-    Me.tsx            统计、隐私锁、WebDAV 同步、抠图模型、离线字体与存储备份
+    Me.tsx            统计、隐私锁、WebDAV 同步、离线字体与存储备份
 tests/            Vitest 单元测试（ZIP、日期、EXIF、评语、记忆向量、蒙版精修）
 public/models/    端侧分割模型、开放词表视觉编码器与预计算中文词表
 android/          Capacitor Android 工程（含 SubjectCutout / Reminder / Widget 原生插件）

@@ -38,12 +38,16 @@
   background: rgba(229, 143, 107, 0.24);
 }
 
-/* ---------- 快捷操作条：翻阅手账本 / 合集 PDF ---------- */
+/* ---------- 快捷操作条：翻阅手账本 / 时光合集 ---------- */
 .home-quick-bar {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 10px;
   margin: 0 16px 14px;
+}
+
+.home-quick-bar.single {
+  grid-template-columns: 1fr;
 }
 
 .home-quick-btn {

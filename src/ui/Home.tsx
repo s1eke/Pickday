@@ -4,9 +4,9 @@ import { cnDate, dateKey, friendlyDate, monthCells, pad2, parseKey, weekday } fr
 import { isIOS, isNative, isStandalone } from '../lib/platform'
 import { canvasToBlob, renderPage } from '../lib/render'
 import { getThumb, saveThumb } from '../lib/store'
-import type { Page, StickerMeta } from '../lib/types'
+import type { CollectionRecord, Page, StickerMeta } from '../lib/types'
 import { AppLogo } from './Logo'
-import { CollectionExportSheet } from './CollectionExportSheet'
+import { CollectionsSheet } from './CollectionsSheet'
 import { FlipbookReader } from './FlipbookReader'
 import { MonthlyPosterSheet } from './MonthlyPosterSheet'
 import { cssVars, flash, spin } from './fx'
@@ -232,12 +232,26 @@ function MemoryCard({
 interface Props {
   pages: Page[]
   library: StickerMeta[]
+  collections: CollectionRecord[]
   onOpen: (date: string) => void
   onCapture: () => void
   onOpenReader?: (date?: string) => void
+  onOpenCollection: (col: CollectionRecord) => void
+  onCreateCollection: (col: CollectionRecord) => Promise<void>
+  onDeleteCollection: (id: string) => Promise<void>
 }
 
-export function Home({ pages, library, onOpen, onCapture, onOpenReader }: Props) {
+export function Home({
+  pages,
+  library,
+  collections,
+  onOpen,
+  onCapture,
+  onOpenReader,
+  onOpenCollection,
+  onCreateCollection,
+  onDeleteCollection,
+}: Props) {
   const today = dateKey()
   const byDate = useMemo(() => new Map(pages.map((p) => [p.date, p])), [pages])
   const todayPage = byDate.get(today)
@@ -277,7 +291,7 @@ export function Home({ pages, library, onOpen, onCapture, onOpenReader }: Props)
   const monthPrefix = `${ym.y}-${pad2(ym.m + 1)}-`
   const hasMonthPages = useMemo(() => pages.some((p) => p.date.startsWith(monthPrefix)), [pages, monthPrefix])
   const [posterOpen, setPosterOpen] = useState(false)
-  const [exportOpen, setExportOpen] = useState(false)
+  const [collectionsOpen, setCollectionsOpen] = useState(false)
   const [localReaderOpen, setLocalReaderOpen] = useState(false)
 
   const handleOpenReader = () => {
@@ -509,24 +523,30 @@ export function Home({ pages, library, onOpen, onCapture, onOpenReader }: Props)
         </div>
       </section>
 
-      {pages.length > 0 && (
-        <div className="home-quick-bar">
-          <button type="button" className="home-quick-btn" onClick={handleOpenReader}>
+      {(pages.length > 0 || collections.length > 0) && (
+        <div className={'home-quick-bar' + (pages.length === 0 ? ' single' : '')}>
+          {pages.length > 0 && (
+            <button type="button" className="home-quick-btn" onClick={handleOpenReader}>
+              <span className="home-quick-icon">
+                <Icon name="journal" size={18} />
+              </span>
+              <span className="home-quick-text">
+                <b>翻阅手账本</b>
+                <span>共 {pages.length} 页 · 只读翻页</span>
+              </span>
+            </button>
+          )}
+          <button type="button" className="home-quick-btn alt" onClick={() => setCollectionsOpen(true)}>
             <span className="home-quick-icon">
-              <Icon name="journal" size={18} />
+              <Icon name="sparkles" size={18} />
             </span>
             <span className="home-quick-text">
-              <b>翻阅手账本</b>
-              <span>共 {pages.length} 页 · 只读翻页</span>
-            </span>
-          </button>
-          <button type="button" className="home-quick-btn alt" onClick={() => setExportOpen(true)}>
-            <span className="home-quick-icon">
-              <Icon name="archive" size={18} />
-            </span>
-            <span className="home-quick-text">
-              <b>合集 / PDF</b>
-              <span>九宫格拼图 · A5 打印</span>
+              <b>时光合集</b>
+              <span>
+                {collections.length > 0
+                  ? `已生成 ${collections.length} 份 · 贴纸总结`
+                  : '贴纸自动排版 · 独立展示'}
+              </span>
             </span>
           </button>
         </div>
@@ -674,12 +694,17 @@ export function Home({ pages, library, onOpen, onCapture, onOpenReader }: Props)
         />
       )}
 
-      {exportOpen && (
-        <CollectionExportSheet
+      {collectionsOpen && (
+        <CollectionsSheet
           pages={pages}
+          library={library}
+          collections={collections}
           defaultYear={ym.y}
           defaultMonth={ym.m + 1}
-          onClose={() => setExportOpen(false)}
+          onOpenShowcase={onOpenCollection}
+          onCreateCollection={onCreateCollection}
+          onDeleteCollection={onDeleteCollection}
+          onClose={() => setCollectionsOpen(false)}
         />
       )}
 

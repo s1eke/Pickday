@@ -1,26 +1,34 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { warmup } from './ai/client'
-import {
-  COMMENT_PERSONAS,
-  generatePageSummary,
-  getCommentPersona,
-  setCommentPersona,
-  type CommentPersona,
-} from './ai/comment'
+import { generatePageSummary } from './ai/comment'
 import { backStackSize, handleBack } from './lib/backstack'
+import { computeSpecForRecord } from './lib/collection-layout'
+import { renderCollectionThumb } from './lib/collection-render'
 import { dateKey } from './lib/dates'
-import { listenWidgetAction, syncWidgetState, type WidgetAction } from './lib/native-extras'
+import { listenWidgetAction, type WidgetDeepLink } from './lib/native-extras'
 import { isNative, listenSharedImages, pickPhotos } from './lib/platform'
-import { isLockEnabled, shouldLockOnResume } from './lib/privacy-lock'
+import { isLockEnabled, shouldLockOnResume, subscribeLockChange } from './lib/privacy-lock'
 import { whenSaved } from './lib/saver'
-import { listPages, loadLibrary, loadPage, requestPersist, savePage, updateStickerMeta } from './lib/store'
-import type { Page, StickerMeta } from './lib/types'
+import {
+  deleteCollection,
+  listCollections,
+  listPages,
+  loadLibrary,
+  loadPage,
+  requestPersist,
+  saveCollection,
+  saveCollectionThumb,
+  savePage,
+  updateStickerMeta,
+} from './lib/store'
+import type { CollectionRecord, Page, StickerMeta } from './lib/types'
+import { cancelScheduledWidgetSync, scheduleWidgetSync } from './lib/widget-sync'
+import { CollectionShowcase } from './ui/CollectionShowcase'
 import { Editor } from './ui/Editor'
 import { FlipbookReader } from './ui/FlipbookReader'
 import { Home } from './ui/Home'
 import { LockScreen } from './ui/LockScreen'
 import { Me } from './ui/Me'
-import { ReminderCard } from './ui/ReminderCard'
 import { Stickers } from './ui/Stickers'
 import { Sheet, ToastHost, toast } from './ui/common'
 import { Icon } from './ui/icons'
@@ -33,80 +41,7 @@ interface EditorRoute {
   sticker?: StickerMeta | null
 }
 
-/** 连续记录天数（今天还没记时从昨天算起） */
-function computeStreak(pages: Page[]): number {
-  const dates = new Set(pages.map((p) => p.date))
-  const d = new Date()
-  if (!dates.has(dateKey(d))) d.setDate(d.getDate() - 1)
-  let n = 0
-  while (dates.has(dateKey(d))) {
-    n++
-    d.setDate(d.getDate() - 1)
-  }
-  return n
-}
-
-function extractTodaySnippet(page: Page | undefined): string {
-  if (!page) return ''
-  for (const it of page.items) {
-    if (it.kind === 'sticker' && it.comment?.trim()) return it.comment.trim()
-  }
-  for (const it of page.items) {
-    if (it.kind === 'tip' && it.text.trim()) return it.text.trim()
-  }
-  const stickers = page.items.filter((it) => it.kind === 'sticker').length
-  return stickers > 0 ? `今天贴了 ${stickers} 张贴纸` : ''
-}
-
-function CommentPersonaCard() {
-  const [persona, setPersona] = useState<CommentPersona>(() => getCommentPersona())
-  const activeMeta = COMMENT_PERSONAS.find((p) => p.key === persona) ?? COMMENT_PERSONAS[0]
-
-  const pick = (next: CommentPersona) => {
-    setPersona(next)
-    setCommentPersona(next)
-    const meta = COMMENT_PERSONAS.find((p) => p.key === next)
-    if (meta) toast(`评语语气已切换为「${meta.name}」`)
-  }
-
-  return (
-    <section className="card">
-      <div className="me-card-head">
-        <h3>
-          <Icon name="sparkles" size={16} />
-          评语语气包
-        </h3>
-        <span className="ver-pill">{activeMeta.name}</span>
-      </div>
-      <p className="p">拍照自动写评语、换一句与「今日小结」默认使用的语气风格，也可在拍照确认页随时切换。</p>
-      <div
-        role="radiogroup"
-        aria-label="选择评语语气包"
-        style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}
-      >
-        {COMMENT_PERSONAS.map((item) => {
-          const active = item.key === persona
-          return (
-            <button
-              key={item.key}
-              type="button"
-              role="radio"
-              aria-checked={active}
-              className={`bi-radio-card${active ? ' active' : ''}`}
-              onClick={() => pick(item.key)}
-            >
-              <div className="bi-radio-top">
-                <span>{item.name}</span>
-                {active && <Icon name="check" size={14} />}
-              </div>
-              <div className="bi-radio-desc">{item.desc}</div>
-            </button>
-          )
-        })}
-      </div>
-    </section>
-  )
-}
+const WIDGET_DOUBLE_TAP_GUARD_MS = 400
 
 export function App() {
   const [tab, setTab] = useState<Tab>('journal')
@@ -115,30 +50,43 @@ export function App() {
   const [readerDate, setReaderDate] = useState<string | null>(null)
   const [pages, setPages] = useState<Page[]>([])
   const [library, setLibrary] = useState<StickerMeta[]>([])
+  const [collections, setCollections] = useState<CollectionRecord[]>([])
+  const [activeCollection, setActiveCollection] = useState<CollectionRecord | null>(null)
   const [picker, setPicker] = useState(false)
   const [locked, setLocked] = useState(() => isLockEnabled())
 
   const pagesLoadedRef = useRef(false)
   const pagesRef = useRef<Page[]>([])
   pagesRef.current = pages
+  const libraryRef = useRef<StickerMeta[]>([])
+  libraryRef.current = library
   const inEditor = useRef(false)
   inEditor.current = editor !== null
   const inReader = useRef(false)
   inReader.current = readerDate !== null
+  const inCollection = useRef(false)
+  inCollection.current = activeCollection !== null
   const lockedRef = useRef(locked)
   lockedRef.current = locked
   const lastActiveAtRef = useRef<number>(Date.now())
-  const pendingWidgetActionRef = useRef<WidgetAction | null>(null)
+  const lastSyncedDayRef = useRef<string>(dateKey())
+  const lastBgSyncAtRef = useRef<number>(0)
+  const bgSyncInflightRef = useRef(false)
+  const lastImmediateSyncPagesRef = useRef<Page[] | null>(null)
+  const lastWidgetDispatchRef = useRef<{ key: string; at: number } | null>(null)
+  const pendingWidgetActionRef = useRef<WidgetDeepLink | null>(null)
   const pendingSharedPhotosRef = useRef<Blob[] | null>(null)
   const readerPushedHistoryRef = useRef(false)
+  const collectionPushedHistoryRef = useRef(false)
   const skipNextPopRef = useRef(false)
 
   const refresh = useCallback(async () => {
     await whenSaved()
-    const [p, l] = await Promise.all([listPages(), loadLibrary()])
+    const [p, l, c] = await Promise.all([listPages(), loadLibrary(), listCollections()])
     pagesLoadedRef.current = true
     setPages(p)
     setLibrary(l)
+    setCollections(c)
     return p
   }, [])
 
@@ -147,16 +95,62 @@ export function App() {
     if (!editor) void refresh()
   }, [editor, refresh])
 
-  // 隐私锁：监听网页可见性与 Android 前后台切换，按自动锁定超时重新上锁
+  // 隐私锁与退后台同步：监听网页可见性与 Android 前后台切换，按超时上锁并在编辑页直接按 Home 退出时即时刷新小组件
   useEffect(() => {
+    const syncEditorOnBackground = async () => {
+      if (!inEditor.current || bgSyncInflightRef.current) return
+      const now = Date.now()
+      if (now - lastBgSyncAtRef.current < 500) return
+      bgSyncInflightRef.current = true
+      lastBgSyncAtRef.current = now
+      try {
+        await whenSaved()
+        const [p, l] = await Promise.all([listPages(), loadLibrary()])
+        pagesLoadedRef.current = true
+        pagesRef.current = p
+        libraryRef.current = l
+        lastImmediateSyncPagesRef.current = p
+        setPages(p)
+        setLibrary(l)
+        const today = dateKey()
+        lastSyncedDayRef.current = today
+        scheduleWidgetSync(
+          {
+            pages: p,
+            library: l,
+            privacyLocked: isLockEnabled(),
+            today,
+          },
+          { immediate: true },
+        )
+      } catch {
+        // 退后台期间静默忽略读取异常
+      } finally {
+        bgSyncInflightRef.current = false
+      }
+    }
     const onBackground = () => {
       lastActiveAtRef.current = Date.now()
+      void syncEditorOnBackground()
     }
     const onForeground = () => {
       if (!lockedRef.current && isLockEnabled() && shouldLockOnResume(lastActiveAtRef.current)) {
         setLocked(true)
       } else {
         lastActiveAtRef.current = Date.now()
+      }
+      const today = dateKey()
+      if (today !== lastSyncedDayRef.current && pagesLoadedRef.current) {
+        lastSyncedDayRef.current = today
+        scheduleWidgetSync(
+          {
+            pages: pagesRef.current,
+            library: libraryRef.current,
+            privacyLocked: isLockEnabled(),
+            today,
+          },
+          { immediate: true },
+        )
       }
     }
     const onVisibility = () => {
@@ -185,19 +179,47 @@ export function App() {
     }
   }, [])
 
-  // 同步手账概览给 Android 桌面小组件
+  // 同步手账概览与主角贴纸/记忆池给 Android 桌面小组件（防抖 + 增量缓存）
   useEffect(() => {
     if (!pagesLoadedRef.current) return
+    if (lastImmediateSyncPagesRef.current === pages) {
+      lastImmediateSyncPagesRef.current = null
+      return
+    }
     const today = dateKey()
-    const todayPage = pages.find((p) => p.date === today)
-    const todayRecorded = Boolean(todayPage && todayPage.items.length > 0)
-    void syncWidgetState({
-      streak: computeStreak(pages),
-      todayRecorded,
-      todaySnippet: todayRecorded ? extractTodaySnippet(todayPage) : '',
-      totalPages: pages.length,
+    lastSyncedDayRef.current = today
+    scheduleWidgetSync({
+      pages,
+      library,
+      privacyLocked: isLockEnabled(),
+      today,
     })
-  }, [pages])
+  }, [pages, library])
+
+  // 隐私锁配置切换时立刻双向同步（开启即刻脱敏清缓存，关闭即刻恢复完整视觉）
+  useEffect(() => {
+    const unsub = subscribeLockChange((cfg) => {
+      const today = dateKey()
+      lastSyncedDayRef.current = today
+      if (!cfg.enabled && !pagesLoadedRef.current) {
+        void refresh()
+        return
+      }
+      scheduleWidgetSync(
+        {
+          pages: pagesRef.current,
+          library: libraryRef.current,
+          privacyLocked: cfg.enabled,
+          today,
+        },
+        { immediate: true },
+      )
+    })
+    return () => {
+      unsub()
+      cancelScheduledWidgetSync()
+    }
+  }, [refresh])
 
   // 浏览器后退（含 Android 上 PWA 的返回键）：有弹层/翻页阅读器先关，否则从编辑页回到首页
   useEffect(() => {
@@ -207,6 +229,20 @@ export function App() {
         return
       }
       if (lockedRef.current) return
+      if (inCollection.current) {
+        const hadNestedOverlay = backStackSize() > 1
+        if (handleBack()) {
+          if (hadNestedOverlay) {
+            history.pushState({ collection: true }, '')
+          } else {
+            collectionPushedHistoryRef.current = false
+          }
+          return
+        }
+        collectionPushedHistoryRef.current = false
+        setActiveCollection(null)
+        return
+      }
       if (inReader.current) {
         const hadNestedOverlay = backStackSize() > 1
         if (handleBack()) {
@@ -243,6 +279,15 @@ export function App() {
           return
         }
         if (handleBack()) return
+        if (inCollection.current) {
+          if (collectionPushedHistoryRef.current) {
+            collectionPushedHistoryRef.current = false
+            skipNextPopRef.current = true
+            history.back()
+          }
+          setActiveCollection(null)
+          return
+        }
         if (inReader.current) {
           if (readerPushedHistoryRef.current) {
             readerPushedHistoryRef.current = false
@@ -298,6 +343,100 @@ export function App() {
     }
   }, [])
 
+  const openCollection = useCallback((col: CollectionRecord) => {
+    if (!collectionPushedHistoryRef.current) {
+      history.pushState({ collection: true }, '')
+      collectionPushedHistoryRef.current = true
+    }
+    setActiveCollection(col)
+    requestPersist()
+  }, [])
+
+  const closeCollection = useCallback(() => {
+    setActiveCollection(null)
+    if (collectionPushedHistoryRef.current) {
+      collectionPushedHistoryRef.current = false
+      skipNextPopRef.current = true
+      history.back()
+    }
+  }, [])
+
+  const persistCollectionThumb = useCallback(async (col: CollectionRecord) => {
+    try {
+      const spec = computeSpecForRecord(col)
+      const blob = await renderCollectionThumb(spec, col.paper)
+      await saveCollectionThumb(col.id, blob)
+    } catch (e) {
+      console.warn('[collection:thumb]', col.id, e)
+    }
+  }, [])
+
+  const handleCreateCollection = useCallback(
+    async (col: CollectionRecord) => {
+      await saveCollection(col)
+      await persistCollectionThumb(col)
+      const latest = await listCollections()
+      setCollections(latest)
+      openCollection(col)
+    },
+    [openCollection, persistCollectionThumb],
+  )
+
+  const handleUpdateCollection = useCallback(
+    async (next: CollectionRecord) => {
+      await saveCollection(next)
+      await persistCollectionThumb(next)
+      setActiveCollection((cur) => (cur && cur.id === next.id ? next : cur))
+      setCollections((prev) => {
+        const exists = prev.some((c) => c.id === next.id)
+        const updated = exists ? prev.map((c) => (c.id === next.id ? next : c)) : [next, ...prev]
+        return [...updated].sort((a, b) => b.updatedAt - a.updatedAt)
+      })
+    },
+    [persistCollectionThumb],
+  )
+
+  const handleDeleteCollection = useCallback(
+    async (id: string) => {
+      await deleteCollection(id)
+      setCollections((prev) => prev.filter((c) => c.id !== id))
+      setActiveCollection((cur) => {
+        if (!cur || cur.id !== id) return cur
+        if (collectionPushedHistoryRef.current) {
+          collectionPushedHistoryRef.current = false
+          skipNextPopRef.current = true
+          history.back()
+        }
+        return null
+      })
+      toast('已删除合集')
+    },
+    [],
+  )
+
+  const handleCollectionOpenPage = useCallback(
+    (d: string) => {
+      setActiveCollection(null)
+      if (inEditor.current) {
+        if (collectionPushedHistoryRef.current) {
+          collectionPushedHistoryRef.current = false
+          skipNextPopRef.current = true
+          history.back()
+        }
+        setEditor({ date: d })
+        requestPersist()
+      } else if (collectionPushedHistoryRef.current) {
+        collectionPushedHistoryRef.current = false
+        history.replaceState({ editor: true }, '')
+        setEditor({ date: d })
+        requestPersist()
+      } else {
+        open({ date: d })
+      }
+    },
+    [open],
+  )
+
   const handleReaderEditPage = useCallback(
     (d: string) => {
       setReaderDate(null)
@@ -345,9 +484,14 @@ export function App() {
   const openEditorClean = useCallback(
     (route: EditorRoute) => {
       setReaderDate(null)
+      setActiveCollection(null)
       if (inEditor.current) {
         if (readerPushedHistoryRef.current) {
           readerPushedHistoryRef.current = false
+          skipNextPopRef.current = true
+          history.back()
+        } else if (collectionPushedHistoryRef.current) {
+          collectionPushedHistoryRef.current = false
           skipNextPopRef.current = true
           history.back()
         }
@@ -358,6 +502,11 @@ export function App() {
         history.replaceState({ editor: true }, '')
         setEditor(route)
         requestPersist()
+      } else if (collectionPushedHistoryRef.current) {
+        collectionPushedHistoryRef.current = false
+        history.replaceState({ editor: true }, '')
+        setEditor(route)
+        requestPersist()
       } else {
         open(route)
       }
@@ -365,18 +514,66 @@ export function App() {
     [open],
   )
 
-  // Android 桌面小组件 / 每日提醒点击直达动作（锁屏期间暂存，解锁后自动执行）
+  // Android 桌面小组件 / 每日提醒点击直达动作（锁屏期间暂存，解锁后自动执行；400ms 内防双击重入）
   const runWidgetAction = useCallback(
-    (action: WidgetAction) => {
-      if (action === 'capture') {
+    async (link: WidgetDeepLink) => {
+      const now = Date.now()
+      const dedupeKey = `${link.action}:${link.date ?? ''}`
+      const prev = lastWidgetDispatchRef.current
+      if (prev && prev.key === dedupeKey && now - prev.at < WIDGET_DOUBLE_TAP_GUARD_MS) {
+        return
+      }
+      lastWidgetDispatchRef.current = { key: dedupeKey, at: now }
+
+      if (link.action === 'capture') {
         closeReader()
+        closeCollection()
         if (inEditor.current) setEditor(null)
         setPicker(true)
-      } else {
+        return
+      }
+
+      if (link.action === 'stickers') {
+        setPicker(false)
+        closeReader()
+        closeCollection()
+        if (inEditor.current) setEditor(null)
+        setTab('stickers')
+        return
+      }
+
+      if (link.action === 'today') {
+        setPicker(false)
         openEditorClean({ date: dateKey() })
+        return
+      }
+
+      const targetDate = link.date
+      if (!targetDate) return
+      setPicker(false)
+
+      if (targetDate === dateKey()) {
+        openEditorClean({ date: targetDate })
+        return
+      }
+
+      const latestPages = pagesLoadedRef.current && !inEditor.current ? pagesRef.current : await refresh()
+      if (lockedRef.current) {
+        pendingWidgetActionRef.current = link
+        return
+      }
+      const exists = latestPages.some((p) => p.date === targetDate && p.items.length > 0)
+      if (exists) {
+        openEditorClean({ date: targetDate })
+      } else {
+        closeReader()
+        closeCollection()
+        if (inEditor.current) setEditor(null)
+        setTab('journal')
+        toast('这一天的手账已经不在啦')
       }
     },
-    [closeReader, openEditorClean],
+    [closeCollection, closeReader, openEditorClean, refresh],
   )
 
   const runSharedImages = useCallback(
@@ -389,12 +586,12 @@ export function App() {
   )
 
   useEffect(() => {
-    return listenWidgetAction((action) => {
+    return listenWidgetAction((link) => {
       if (lockedRef.current) {
-        pendingWidgetActionRef.current = action
+        pendingWidgetActionRef.current = link
         return
       }
-      runWidgetAction(action)
+      void runWidgetAction(link)
     })
   }, [runWidgetAction])
 
@@ -420,9 +617,9 @@ export function App() {
       return
     }
     if (pendingWidgetActionRef.current) {
-      const action = pendingWidgetActionRef.current
+      const link = pendingWidgetActionRef.current
       pendingWidgetActionRef.current = null
-      runWidgetAction(action)
+      void runWidgetAction(link)
     }
   }, [locked, runSharedImages, runWidgetAction])
 
@@ -471,9 +668,13 @@ export function App() {
                 <Home
                   pages={pages}
                   library={library}
+                  collections={collections}
                   onOpen={(date) => open({ date })}
                   onCapture={() => setPicker(true)}
                   onOpenReader={(d) => void openReader(d)}
+                  onOpenCollection={openCollection}
+                  onCreateCollection={handleCreateCollection}
+                  onDeleteCollection={handleDeleteCollection}
                 />
               )}
               {tab === 'stickers' && (
@@ -490,19 +691,7 @@ export function App() {
                   onCapture={() => setPicker(true)}
                 />
               )}
-              {tab === 'me' && (
-                <Me
-                  pages={pages}
-                  library={library}
-                  onChange={refresh}
-                  extraCards={
-                    <>
-                      <ReminderCard />
-                      <CommentPersonaCard />
-                    </>
-                  }
-                />
-              )}
+              {tab === 'me' && <Me pages={pages} library={library} onChange={refresh} />}
             </main>
 
             <nav className="tabbar">
@@ -559,6 +748,18 @@ export function App() {
             onEditPage={handleReaderEditPage}
             onUpdateComment={handleReaderUpdateComment}
             onClose={closeReader}
+          />
+        )}
+
+        {activeCollection !== null && (
+          <CollectionShowcase
+            collection={activeCollection}
+            pages={pages}
+            library={library}
+            onUpdate={handleUpdateCollection}
+            onDelete={handleDeleteCollection}
+            onOpenPage={handleCollectionOpenPage}
+            onClose={closeCollection}
           />
         )}
       </div>

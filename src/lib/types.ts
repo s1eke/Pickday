@@ -117,3 +117,119 @@ export interface StickerMeta {
 }
 
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
+
+// ---------- 时光合集（贴纸自动收集与视觉排版） ----------
+
+export type CollectionLayout = 'collage' | 'specimen' | 'ribbon' | 'poster'
+export type CollectionRangePreset = 'recent7' | 'thisMonth' | 'recent30' | 'thisQuarter' | 'thisYear' | 'custom'
+
+export interface CollectionStickerSource {
+  id: string
+  imgId: string
+  date: string
+  w: number
+  h: number
+  flipX?: boolean
+  label?: string
+  category?: string
+  comment?: string
+  decorative?: boolean
+  mood?: MoodKey
+  weather?: WeatherKey
+}
+
+export interface CollectionSummary {
+  startDate: string
+  endDate: string
+  dateRangeLabel: string
+  recordedDays: number
+  /** 当前版式精选展示的贴纸数量 */
+  stickerCount: number
+  /** 时间段内去重后的候选贴纸总数（精选前） */
+  totalStickerCount?: number
+  commentCount: number
+  dominantMood?: MoodKey
+  dominantWeather?: WeatherKey
+  topLabels: string[]
+  summaryLine: string
+}
+
+export interface CollectionPlacement {
+  sourceId: string
+  imgId: string
+  date: string
+  label?: string
+  comment?: string
+  flipX?: boolean
+  mood?: MoodKey
+  /** 贴纸中心点 X 坐标（画布坐标系 0..width） */
+  x: number
+  /** 贴纸中心点 Y 坐标（画布坐标系 0..height） */
+  y: number
+  /** 贴纸排版宽度 */
+  w: number
+  /** 贴纸排版高度 */
+  h: number
+  /** 旋转角度（度，围绕中心点旋转） */
+  rot: number
+  zIndex: number
+  featured?: boolean
+  /** 可选卡片/展台外框（左上角坐标 x, y 与宽高 w, h，圆角 r） */
+  frame?: { x: number; y: number; w: number; h: number; r: number }
+  tag?: string
+  caption?: string
+  quote?: string
+}
+
+export interface CollectionAccent {
+  kind: 'tape' | 'dot' | 'sparkle'
+  /** 装饰中心点 X 坐标 */
+  x: number
+  /** 装饰中心点 Y 坐标 */
+  y: number
+  w: number
+  h: number
+  rot: number
+  color: string
+}
+
+export interface CollectionLayoutSpec {
+  layout: CollectionLayout
+  seed: number
+  width: number
+  height: number
+  headerY: number
+  contentTop: number
+  contentBottom: number
+  footerY: number
+  title: string
+  subtitle: string
+  badge: string
+  summary: CollectionSummary
+  /** 精选前候选贴纸总数 */
+  totalCandidateCount: number
+  /** 当前版式推荐承载上限 */
+  limit: number
+  placements: CollectionPlacement[]
+  accents: CollectionAccent[]
+  ribbonPath?: { x: number; y: number }[]
+}
+
+export interface CollectionRecord {
+  id: string
+  title: string
+  startDate: string
+  endDate: string
+  rangePreset: CollectionRangePreset
+  layout: CollectionLayout
+  paper: PaperKind
+  seed: number
+  /** 独立精选随机种子（默认 0），用于「换一批精选」而不打乱版式排布逻辑 */
+  curateSeed?: number
+  includeDeco: boolean
+  /** 时间段内完整去重候选贴纸池，切换版式或换一批时实时从中精选 */
+  stickers: CollectionStickerSource[]
+  summary: CollectionSummary
+  createdAt: number
+  updatedAt: number
+}

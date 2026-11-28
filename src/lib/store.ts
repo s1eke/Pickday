@@ -2,7 +2,7 @@
 import { createStore, del, get, getMany, keys, set } from 'idb-keyval'
 import { BUILTIN_STICKERS, isBuiltinId, renderBuiltinPngBlob } from './builtins'
 import { evictImageUrl } from './images'
-import type { Page, StickerMeta } from './types'
+import type { CollectionRecord, Page, StickerMeta } from './types'
 import { uid } from './types'
 import { buildZipBlob, isZipBlob, readZip, type ZipEntryInput } from './zip'
 
@@ -11,6 +11,8 @@ const db = createStore('pickday-journal', 'kv')
 const PAGE = 'page:'
 const IMG = 'img:'
 const THUMB = 'thumb:'
+const COL = 'collection:'
+const COL_THUMB = 'col-thumb:'
 const LIB = 'library'
 
 export function emptyPage(date: string): Page {
@@ -59,6 +61,32 @@ export async function deleteImage(id: string): Promise<void> {
 
 export const saveThumb = (date: string, blob: Blob) => putBlob(THUMB + date, blob)
 export const getThumb = (date: string) => getBlob(THUMB + date)
+
+// ---------- 时光合集（独立展示内容持久化） ----------
+
+export async function listCollections(): Promise<CollectionRecord[]> {
+  const ks = (await keys<string>(db)).filter((k) => typeof k === 'string' && k.startsWith(COL))
+  const cols = (await getMany<CollectionRecord>(ks, db)).filter((c): c is CollectionRecord => Boolean(c && c.id))
+  return cols.sort(
+    (a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0) || (b.createdAt ?? 0) - (a.createdAt ?? 0),
+  )
+}
+
+export async function loadCollection(id: string): Promise<CollectionRecord | null> {
+  return (await get<CollectionRecord>(COL + id, db)) ?? null
+}
+
+export async function saveCollection(col: CollectionRecord): Promise<void> {
+  await set(COL + col.id, col, db)
+}
+
+export async function deleteCollection(id: string): Promise<void> {
+  await del(COL + id, db)
+  await del(COL_THUMB + id, db)
+}
+
+export const saveCollectionThumb = (id: string, blob: Blob) => putBlob(COL_THUMB + id, blob)
+export const getCollectionThumb = (id: string) => getBlob(COL_THUMB + id)
 
 async function loadUserLibrary(): Promise<StickerMeta[]> {
   const raw = (await get<StickerMeta[]>(LIB, db)) ?? []
@@ -110,7 +138,7 @@ export async function updateStickerMeta(
   return updated
 }
 
-/** 从贴纸库删除；如果没有任何手账页在用这张图，就把图片也删掉 */
+/** 从贴纸库删除；如果没有任何手账页或时光合集在用这张图，就把图片也删掉 */
 export async function removeFromLibrary(imgId: string): Promise<void> {
   if (isBuiltinId(imgId)) return
   const lib = await loadUserLibrary()
@@ -119,9 +147,10 @@ export async function removeFromLibrary(imgId: string): Promise<void> {
     lib.filter((s) => s.imgId !== imgId),
     db,
   )
-  const pages = await listPages()
-  const used = pages.some((p) => p.items.some((it) => it.kind === 'sticker' && it.imgId === imgId))
-  if (used) return
+  const [pages, collections] = await Promise.all([listPages(), listCollections()])
+  const usedInPages = pages.some((p) => p.items.some((it) => it.kind === 'sticker' && it.imgId === imgId))
+  const usedInCols = collections.some((c) => c.stickers.some((s) => s.imgId === imgId))
+  if (usedInPages || usedInCols) return
   await deleteImage(imgId)
 }
 
@@ -133,9 +162,14 @@ export interface OrphanScanResult {
   totalBytes: number
 }
 
-/** 扫描 IndexedDB 中不再被任何手账页或贴纸库引用的孤儿图片与过期缩略图 */
+/** 扫描 IndexedDB 中不再被任何手账页、贴纸库或时光合集引用的孤儿图片与过期缩略图 */
 export async function scanOrphanStorage(): Promise<OrphanScanResult> {
-  const [allKeys, pages, library] = await Promise.all([keys<string>(db), listPages(), loadUserLibrary()])
+  const [allKeys, pages, library, collections] = await Promise.all([
+    keys<string>(db),
+    listPages(),
+    loadUserLibrary(),
+    listCollections(),
+  ])
 
   const referencedIds = new Set<string>()
   for (const s of library) {
@@ -148,6 +182,16 @@ export async function scanOrphanStorage(): Promise<OrphanScanResult> {
     for (const it of p.items) {
       if (it.kind === 'sticker' && it.imgId && !isBuiltinId(it.imgId)) {
         referencedIds.add(it.imgId)
+      }
+    }
+  }
+
+  const collectionIds = new Set<string>()
+  for (const c of collections) {
+    if (c.id) collectionIds.add(c.id)
+    for (const s of c.stickers ?? []) {
+      if (s.imgId && !isBuiltinId(s.imgId)) {
+        referencedIds.add(s.imgId)
       }
     }
   }
@@ -168,6 +212,12 @@ export async function scanOrphanStorage(): Promise<OrphanScanResult> {
       const date = rawKey.slice(THUMB.length)
       if (!pageDates.has(date)) {
         orphanThumbDates.push(date)
+        orphanKeys.push(rawKey)
+      }
+    } else if (rawKey.startsWith(COL_THUMB)) {
+      const id = rawKey.slice(COL_THUMB.length)
+      if (!collectionIds.has(id)) {
+        orphanThumbDates.push(rawKey)
         orphanKeys.push(rawKey)
       }
     }
@@ -197,8 +247,8 @@ export async function cleanOrphanStorage(): Promise<{
     evictImageUrl(id)
     await del(IMG + id, db)
   }
-  for (const date of scan.orphanThumbDates) {
-    await del(THUMB + date, db)
+  for (const entry of scan.orphanThumbDates) {
+    await del(entry.startsWith(COL_THUMB) ? entry : THUMB + entry, db)
   }
   return {
     removedImages: scan.orphanImageIds.length,
@@ -251,6 +301,7 @@ interface BackupV2Manifest {
   exportedAt: number
   pages: Page[]
   library: StickerMeta[]
+  collections?: CollectionRecord[]
   imageFiles: Record<string, { path: string; type: string }>
 }
 
@@ -287,8 +338,11 @@ function safeImageBaseName(id: string, usedPaths: Set<string>, ext: string): str
 }
 
 export async function exportBackup(): Promise<Blob> {
-  const pages = await listPages()
-  const library = await loadUserLibrary()
+  const [pages, library, collections] = await Promise.all([
+    listPages(),
+    loadUserLibrary(),
+    listCollections(),
+  ])
   const ids = new Set<string>()
   for (const s of library) {
     if (!isBuiltinId(s.imgId)) ids.add(s.imgId)
@@ -297,6 +351,13 @@ export async function exportBackup(): Promise<Blob> {
     for (const it of p.items) {
       if (it.kind === 'sticker' && !isBuiltinId(it.imgId)) {
         ids.add(it.imgId)
+      }
+    }
+  }
+  for (const c of collections) {
+    for (const s of c.stickers ?? []) {
+      if (s.imgId && !isBuiltinId(s.imgId)) {
+        ids.add(s.imgId)
       }
     }
   }
@@ -324,6 +385,7 @@ export async function exportBackup(): Promise<Blob> {
     exportedAt,
     pages,
     library,
+    ...(collections.length > 0 ? { collections } : {}),
     imageFiles,
   }
 
@@ -353,6 +415,7 @@ interface ParsedBackupManifest {
   exportedAt?: number
   pages?: Page[]
   library?: StickerMeta[]
+  collections?: CollectionRecord[]
   imageFiles?: Record<string, { path: string; type: string }>
 }
 
@@ -361,6 +424,7 @@ interface ParsedBackup {
   exportedAt: number
   pages: Page[]
   library: StickerMeta[]
+  collections: CollectionRecord[]
   imageIds: string[]
   readImageBlob: (id: string) => Promise<Blob | null>
 }
@@ -375,6 +439,19 @@ function dedupePagesByDate(rawPages: Page[]): Page[] {
     }
   }
   return Array.from(byDate.values())
+}
+
+function dedupeCollectionsById(rawCols: CollectionRecord[] | undefined): CollectionRecord[] {
+  if (!Array.isArray(rawCols)) return []
+  const byId = new Map<string, CollectionRecord>()
+  for (const c of rawCols) {
+    if (!c || typeof c.id !== 'string' || !c.id || !Array.isArray(c.stickers)) continue
+    const prev = byId.get(c.id)
+    if (!prev || (c.updatedAt ?? 0) >= (prev.updatedAt ?? 0)) {
+      byId.set(c.id, c)
+    }
+  }
+  return Array.from(byId.values())
 }
 
 async function parseBackupFile(file: Blob): Promise<ParsedBackup> {
@@ -399,6 +476,7 @@ async function parseBackupFile(file: Blob): Promise<ParsedBackup> {
 
   const pages = dedupePagesByDate(data.pages)
   const library = (data.library ?? []).filter((s) => s && !isBuiltinId(s.imgId) && !s.builtin)
+  const collections = dedupeCollectionsById(data.collections)
   const imageFiles = data.imageFiles && typeof data.imageFiles === 'object' ? data.imageFiles : {}
 
   const resolvedEntries = new Map<string, { bytes: Uint8Array; type: string }>()
@@ -415,6 +493,7 @@ async function parseBackupFile(file: Blob): Promise<ParsedBackup> {
     exportedAt: typeof data.exportedAt === 'number' ? data.exportedAt : 0,
     pages,
     library,
+    collections,
     imageIds: Array.from(resolvedEntries.keys()),
     readImageBlob: async (id) => {
       const entry = resolvedEntries.get(id)
@@ -430,6 +509,18 @@ function collectPageImageIds(pages: Page[]): Set<string> {
     for (const it of p.items) {
       if (it.kind === 'sticker' && it.imgId && !isBuiltinId(it.imgId)) {
         ids.add(it.imgId)
+      }
+    }
+  }
+  return ids
+}
+
+function collectCollectionImageIds(collections: CollectionRecord[]): Set<string> {
+  const ids = new Set<string>()
+  for (const c of collections) {
+    for (const s of c.stickers ?? []) {
+      if (s.imgId && !isBuiltinId(s.imgId)) {
+        ids.add(s.imgId)
       }
     }
   }
@@ -471,10 +562,11 @@ export async function importBackup(
   opts?: { strategy?: ImportConflictStrategy },
 ): Promise<{ pages: number; skipped: number; images: number }> {
   const strategy: ImportConflictStrategy = opts?.strategy ?? 'overwrite'
-  const [parsed, localPages, existingLib] = await Promise.all([
+  const [parsed, localPages, existingLib, localCollections] = await Promise.all([
     parseBackupFile(file),
     listPages(),
     loadUserLibrary(),
+    listCollections(),
   ])
 
   const localByDate = new Map(localPages.map((p) => [p.date, p]))
@@ -505,17 +597,50 @@ export async function importBackup(
     }
   }
 
+  const localColsById = new Map(localCollections.map((c) => [c.id, c]))
+  const collectionsToWrite: CollectionRecord[] = []
+  const skippedCollections: CollectionRecord[] = []
+  const overwrittenColIds: string[] = []
+
+  for (const incoming of parsed.collections) {
+    const local = localColsById.get(incoming.id)
+    if (!local) {
+      collectionsToWrite.push(incoming)
+      continue
+    }
+
+    if (strategy === 'overwrite') {
+      collectionsToWrite.push(incoming)
+      overwrittenColIds.push(incoming.id)
+    } else if (strategy === 'newer') {
+      if ((incoming.updatedAt ?? 0) > (local.updatedAt ?? 0)) {
+        collectionsToWrite.push(incoming)
+        overwrittenColIds.push(incoming.id)
+      } else {
+        skippedCollections.push(incoming)
+      }
+    } else {
+      skippedCollections.push(incoming)
+    }
+  }
+
   const haveLibIds = new Set(existingLib.map((s) => s.imgId))
   const newLibStickers = parsed.library.filter((s) => !haveLibIds.has(s.imgId))
 
-  // 若有被跳过的冲突页，避免把它独占的图片作为孤儿写入数据库
+  // 若有被跳过的冲突页或合集，避免把它独占的图片作为孤儿写入数据库
   const skippedOnlyImageIds = new Set<string>()
-  if (skippedPages.length > 0) {
+  if (skippedPages.length > 0 || skippedCollections.length > 0) {
     const keptIds = collectPageImageIds(pagesToWrite)
+    for (const id of collectCollectionImageIds(collectionsToWrite)) {
+      keptIds.add(id)
+    }
     for (const s of parsed.library) {
       if (s.imgId && !isBuiltinId(s.imgId)) keptIds.add(s.imgId)
     }
     for (const id of collectPageImageIds(skippedPages)) {
+      if (!keptIds.has(id)) skippedOnlyImageIds.add(id)
+    }
+    for (const id of collectCollectionImageIds(skippedCollections)) {
       if (!keptIds.has(id)) skippedOnlyImageIds.add(id)
     }
   }
@@ -534,9 +659,16 @@ export async function importBackup(
     await savePage(p)
   }
 
-  // 被覆盖的旧日期失效缩略图，让首页按需重新渲染最新封面
+  for (const c of collectionsToWrite) {
+    await saveCollection(c)
+  }
+
+  // 被覆盖的旧日期或旧合集失效缩略图，让展架按需重新渲染最新封面
   for (const date of overwrittenDates) {
     await del(THUMB + date, db)
+  }
+  for (const colId of overwrittenColIds) {
+    await del(COL_THUMB + colId, db)
   }
 
   const mergedLib = [...existingLib, ...newLibStickers]
