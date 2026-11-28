@@ -1190,7 +1190,7 @@ function UserStickerPreviewModal({
 
               <div className="stk-note-foot">
                 <span className="stk-note-hint">
-                  {draft !== null ? `${draft.length}/90 字` : '点文字可改写寄语'}
+                  {draft !== null ? `${draft.length}/90` : '点文字可改写寄语'}
                 </span>
                 <div className="stk-note-tools">
                   {draft !== null ? (

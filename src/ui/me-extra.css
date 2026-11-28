@@ -1,4 +1,237 @@
-/* 我的页扩展样式：离线字体包、存储占用条、冗余清理、WebDAV 云同步、隐私锁与备份恢复弹层 */
+/* 我的页精简设置列表、底部设置弹层、自定义时间选择器、字体作用域、存储与备份恢复弹层 */
+
+/* ---------- 精简我的页布局 ---------- */
+.me-page {
+  padding-bottom: 28px;
+}
+
+.me-head {
+  padding: 16px 20px 10px;
+}
+
+.me-head h1 {
+  margin: 0;
+  font-size: 25px;
+  letter-spacing: 0.8px;
+}
+
+.me-head p {
+  margin: 3px 0 0;
+  color: var(--sub);
+  font-size: 13px;
+}
+
+.me-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  text-align: center;
+  background: var(--card);
+  border: 1px solid rgba(234, 223, 206, 0.8);
+  border-radius: 18px;
+  padding: 13px 8px;
+  margin: 0 16px 16px;
+  box-shadow: 0 1px 0 rgba(80, 50, 20, 0.04);
+}
+
+.me-stat-item {
+  position: relative;
+  min-width: 0;
+  padding: 0 4px;
+}
+
+.me-stat-item + .me-stat-item::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 18%;
+  bottom: 18%;
+  width: 1px;
+  background: rgba(234, 223, 206, 0.85);
+}
+
+.me-stat-item b {
+  display: block;
+  font-size: 22px;
+  line-height: 1.25;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.me-stat-item span {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--sub);
+}
+
+.me-group {
+  margin: 0 16px 14px;
+}
+
+.me-group-title {
+  margin: 0 0 6px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sub);
+  letter-spacing: 0.3px;
+}
+
+.me-list {
+  background: var(--card);
+  border-radius: 18px;
+  border: 1px solid rgba(234, 223, 206, 0.8);
+  box-shadow: 0 1px 0 rgba(80, 50, 20, 0.04);
+  overflow: hidden;
+}
+
+.me-row {
+  position: relative;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 12px 13px;
+  text-align: left;
+  transition: background-color 0.14s ease;
+}
+
+.me-row + .me-row::before {
+  content: '';
+  position: absolute;
+  left: 56px;
+  right: 13px;
+  top: 0;
+  height: 1px;
+  background: rgba(234, 223, 206, 0.72);
+}
+
+.me-row:active {
+  background: rgba(229, 143, 107, 0.09);
+}
+
+.me-row-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.me-row-icon.tone-coral {
+  background: #fff0e7;
+  color: #d97652;
+}
+
+.me-row-icon.tone-amber {
+  background: #fdf3dc;
+  color: #c18328;
+}
+
+.me-row-icon.tone-mint {
+  background: #e9f6f1;
+  color: #448f7c;
+}
+
+.me-row-icon.tone-plum {
+  background: #f3eefb;
+  color: #7d61aa;
+}
+
+.me-row-icon.tone-sand {
+  background: #f4ebe0;
+  color: #7c6452;
+}
+
+.me-row-icon.tone-logo {
+  background: transparent;
+}
+
+.me-row-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.me-row-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  max-width: 56%;
+}
+
+.me-row-val {
+  font-size: 12.5px;
+  color: var(--sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.me-row-val.on {
+  color: #b86441;
+  font-weight: 600;
+}
+
+.me-row-val.mono {
+  font-family: ui-monospace, 'SFMono-Regular', 'JetBrains Mono', Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+
+.me-row-alert {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #fff1dc;
+  border: 1px solid #f0cfa0;
+  color: #a85c24;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.me-row-alert-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #d87a38;
+  flex: none;
+}
+
+.me-row-chevron {
+  color: #bca997;
+  flex: none;
+}
+
+/* ---------- 设置弹层通用内容布局 ---------- */
+.me-sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.me-sheet-desc {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: #6f5a49;
+}
+
+.me-persona-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
 
 .me-card-head {
   display: flex;
@@ -13,12 +246,12 @@
   margin: 0;
 }
 
+/* ---------- 进度条（字体包下载） ---------- */
 .me-progress-box {
   padding: 10px 12px;
   border-radius: 12px;
   background: #fbf3e8;
   border: 1px solid var(--line);
-  margin-bottom: 10px;
 }
 
 .me-progress-top {
@@ -69,17 +302,16 @@
   margin-left: 0;
 }
 
-/* 字体包开关与预览 */
+/* ---------- 字体开关、作用域选择与预览 ---------- */
 .me-font-switch-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 12px;
-  border-radius: 12px;
+  padding: 11px 12px;
+  border-radius: 13px;
   background: #fff;
   border: 1.5px solid var(--line);
-  margin-bottom: 10px;
 }
 
 .me-font-switch-row.active {
@@ -101,6 +333,7 @@
   font-size: 12px;
   color: var(--sub);
   margin-top: 2px;
+  line-height: 1.4;
 }
 
 .me-switch {
@@ -134,17 +367,78 @@
   transform: translateX(18px);
 }
 
+.me-scope-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.me-scope-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.me-scope-seg {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 4px;
+  border-radius: 14px;
+  background: #f3e8d8;
+}
+
+.me-scope-btn {
+  padding: 8px 10px;
+  border-radius: 10px;
+  text-align: center;
+  color: #7d6756;
+  transition:
+    background-color 0.16s ease,
+    color 0.16s ease,
+    box-shadow 0.16s ease;
+}
+
+.me-scope-btn strong {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.me-scope-btn span {
+  display: block;
+  font-size: 11px;
+  margin-top: 2px;
+  opacity: 0.82;
+}
+
+.me-scope-btn.on {
+  background: #fff;
+  color: var(--ink);
+  box-shadow: 0 1px 3px rgba(80, 50, 20, 0.12);
+}
+
+.me-scope-btn.on strong {
+  color: #b86441;
+}
+
 .me-font-preview {
-  padding: 9px 12px;
-  border-radius: 11px;
+  padding: 10px 13px;
+  border-radius: 12px;
   background: #fffdf8;
   border: 1px dashed #e1cfb8;
-  margin-bottom: 10px;
   color: var(--ink);
   font-size: 15px;
-  line-height: 1.5;
+  line-height: 1.55;
   font-family:
     'LXGW WenKai Screen', 'LXGW WenKai', 'Kaiti SC', 'STKaiti', 'KaiTi', 'PingFang SC', system-ui, sans-serif;
+}
+
+.me-font-preview-tag {
+  display: block;
+  font-size: 11.5px;
+  color: var(--sub);
+  margin-bottom: 3px;
 }
 
 .me-cache-foot {
@@ -165,16 +459,167 @@
 
 .me-error-hint {
   color: #c45343;
-  margin-top: 8px;
+  margin-top: 0;
 }
 
-/* 存储占用 & 上次备份 */
+/* ---------- 自定义暖色时间选择器（Reminder） ---------- */
+.me-time-card {
+  padding: 12px;
+  border-radius: 14px;
+  background: #fbf3e8;
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.me-time-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.me-time-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.me-time-period {
+  font-size: 12px;
+  font-weight: 600;
+  color: #b86441;
+  background: rgba(229, 143, 107, 0.13);
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+}
+
+.me-time-stepper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.me-time-unit {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 5px;
+  border-radius: 14px;
+  background: #fff;
+  border: 1.5px solid var(--line);
+}
+
+.me-time-step-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: #fbf3e8;
+  color: var(--ink);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  transition:
+    transform 0.16s var(--spring),
+    background-color 0.16s ease;
+}
+
+.me-time-step-btn:active:not(:disabled) {
+  transform: scale(0.9);
+  background: rgba(229, 143, 107, 0.22);
+}
+
+.me-time-readout {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.me-time-readout strong {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.me-time-readout span {
+  font-size: 11.5px;
+  color: var(--sub);
+}
+
+.me-time-colon {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--accent);
+  line-height: 1;
+  flex: none;
+}
+
+.me-time-presets {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.me-time-chip {
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--sub);
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  transition:
+    transform 0.16s var(--spring),
+    border-color 0.16s ease,
+    background-color 0.16s ease,
+    color 0.16s ease;
+}
+
+.me-time-chip:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.me-time-chip.on {
+  border-color: var(--accent);
+  background: rgba(229, 143, 107, 0.14);
+  color: #b86441;
+}
+
+.me-widget-tip {
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: #fffdf8;
+  border: 1px dashed #e1cfb8;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--sub);
+}
+
+.me-widget-tip strong {
+  color: var(--ink);
+}
+
+/* ---------- 存储占用 & 上次备份 ---------- */
 .me-storage-box {
   padding: 10px 12px;
   border-radius: 12px;
   background: #fbf3e8;
   border: 1px solid var(--line);
-  margin-bottom: 10px;
 }
 
 .me-storage-row {
@@ -218,7 +663,6 @@
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
-  margin-bottom: 12px;
   font-size: 12.5px;
   color: var(--sub);
 }
@@ -242,9 +686,20 @@
   white-space: nowrap;
 }
 
-/* 冗余缓存扫描与清理 */
+.me-sheet-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.me-sheet-actions .btn {
+  width: 100%;
+  padding: 0 12px;
+  font-size: 13.5px;
+}
+
+/* ---------- 冗余缓存扫描与清理 ---------- */
 .me-gc-box {
-  margin-top: 12px;
   padding: 10px 12px;
   border-radius: 12px;
   background: #fbf3e8;
@@ -280,7 +735,7 @@
   margin-left: 0;
 }
 
-/* WebDAV 云端同步卡片 */
+/* ---------- WebDAV 云端同步 ---------- */
 .me-collapse-btn {
   display: inline-flex;
   align-items: center;
@@ -302,7 +757,6 @@
   border-radius: 14px;
   background: #fbf3e8;
   border: 1px solid var(--line);
-  margin-bottom: 12px;
 }
 
 .me-field {
@@ -367,7 +821,6 @@
   border-radius: 11px;
   font-size: 12.5px;
   line-height: 1.45;
-  margin-top: 10px;
   word-break: break-word;
 }
 
@@ -383,25 +836,46 @@
   color: #b44637;
 }
 
-/* 隐私锁卡片 */
-.me-lock-row {
+/* ---------- 关于拾光弹层 ---------- */
+.me-about-hero {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
+  gap: 14px;
+  padding: 14px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #fffaf2 0%, #fff1e0 100%);
+  border: 1px solid var(--line);
 }
 
-.me-lock-meta {
-  font-size: 12.5px;
-  color: var(--sub);
+.me-about-box {
+  padding: 12px 13px;
+  border-radius: 13px;
+  background: #fbf3e8;
+  border: 1px solid var(--line);
 }
 
-.me-lock-meta strong {
+.me-about-box-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 700;
   color: var(--ink);
+  margin-bottom: 5px;
 }
 
-/* 备份恢复冲突确认弹层 (BackupImportSheet) */
+.me-about-box-title svg {
+  color: var(--accent);
+}
+
+.me-about-box p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: #6f5a49;
+}
+
+/* ---------- 备份恢复冲突确认弹层 (BackupImportSheet) ---------- */
 .bi-body {
   display: flex;
   flex-direction: column;

@@ -129,6 +129,7 @@
   font-size: 23px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
   color: var(--ink);
   transition:
     transform 0.14s var(--spring),
@@ -173,6 +174,16 @@
   border: 1px solid var(--line);
 }
 
+.lock-sheet-status > div {
+  min-width: 0;
+  flex: 1;
+}
+
+.lock-sheet-status .ver-pill {
+  flex: none;
+  white-space: nowrap;
+}
+
 .lock-sheet-status strong {
   font-size: 14.5px;
   color: var(--ink);
@@ -203,10 +214,22 @@
   font-weight: 600;
   color: var(--ink);
   text-align: center;
+  white-space: nowrap;
   transition:
     border-color 0.16s ease,
     background-color 0.16s ease,
     color 0.16s ease;
+}
+
+@media (max-width: 360px) {
+  .lock-seg-row {
+    gap: 6px;
+  }
+
+  .lock-seg-btn {
+    padding: 8px 4px;
+    font-size: 12px;
+  }
 }
 
 .lock-seg-btn.active {

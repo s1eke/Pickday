@@ -1,8 +1,9 @@
 // 把一页手账画到 canvas 上（导出分享图、生成缩略图）
 import { moodSvgDataUrl, weatherSvgDataUrl } from '../ui/icons'
 import { cnDate, weekday } from './dates'
+import { waitForCachedFont } from './font-cache'
 import { imageElement } from './images'
-import { PAPERS, TIP_FONT, tipSpec } from './tipstyle'
+import { PAPERS, getJournalFont, tipSpec } from './tipstyle'
 import { PAGE_H, PAGE_W } from './types'
 import type { Page, StrokeItem, TipItem } from './types'
 
@@ -58,15 +59,16 @@ function drawPaper(ctx: CanvasRenderingContext2D, page: Page) {
 }
 
 async function drawHeader(ctx: CanvasRenderingContext2D, page: Page) {
+  const font = getJournalFont()
   const ink = (PAPERS[page.paper] ?? PAPERS.grid).ink
   ctx.textBaseline = 'middle'
   ctx.fillStyle = ink
   ctx.textAlign = 'left'
-  ctx.font = `700 22px ${TIP_FONT}`
+  ctx.font = `700 22px ${font}`
   const d = cnDate(page.date)
   ctx.fillText(d, 20, 34)
   const dw = ctx.measureText(d).width
-  ctx.font = `600 13px ${TIP_FONT}`
+  ctx.font = `600 13px ${font}`
   ctx.globalAlpha = 0.7
   ctx.fillText(weekday(page.date), 20 + dw + 8, 37)
   ctx.globalAlpha = 1
@@ -98,7 +100,7 @@ async function drawHeader(ctx: CanvasRenderingContext2D, page: Page) {
 function drawTip(ctx: CanvasRenderingContext2D, tip: TipItem, pxScale: number) {
   const spec = tipSpec(tip.style, tip.color)
   const lines = tip.text.split('\n')
-  ctx.font = `${spec.fontWeight} ${spec.fontSize}px ${TIP_FONT}`
+  ctx.font = `${spec.fontWeight} ${spec.fontSize}px ${getJournalFont()}`
   const textW = Math.max(...lines.map((l) => ctx.measureText(l).width))
   const lh = spec.fontSize * spec.lineHeight
   const w = textW + (spec.padX + spec.borderWidth) * 2
@@ -199,6 +201,7 @@ function drawStroke(ctx: CanvasRenderingContext2D, stroke: StrokeItem) {
 }
 
 export async function renderPage(page: Page, pxScale = 3): Promise<HTMLCanvasElement> {
+  await waitForCachedFont(800)
   const canvas = document.createElement('canvas')
   canvas.width = Math.round(PAGE_W * pxScale)
   canvas.height = Math.round(PAGE_H * pxScale)

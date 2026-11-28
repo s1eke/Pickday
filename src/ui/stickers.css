@@ -38,6 +38,7 @@
   color: #b85d38;
   font-size: 13px;
   font-weight: 700;
+  white-space: nowrap;
   box-shadow: 0 2px 8px rgba(180, 100, 50, 0.1);
   transition:
     transform 0.2s var(--spring),
@@ -122,6 +123,7 @@
 }
 
 .stk-page .stk-src-pill {
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -133,6 +135,7 @@
   font-size: 12.8px;
   font-weight: 600;
   color: #7d6756;
+  white-space: nowrap;
   transition:
     transform 0.2s var(--spring),
     background-color 0.2s,
@@ -507,6 +510,7 @@
   border-radius: 13px;
   font-size: 12.5px;
   line-height: 1;
+  white-space: nowrap;
 }
 
 .stk-meta-pill.name {
@@ -602,6 +606,7 @@
   font-weight: 700;
   letter-spacing: 0.8px;
   color: #a58d78;
+  white-space: nowrap;
 }
 
 .stk-note-kicker i {
@@ -612,6 +617,7 @@
 }
 
 .stk-note-stamp {
+  flex: none;
   display: inline-flex;
   align-items: center;
   padding: 2px 7px;
@@ -621,6 +627,7 @@
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.6px;
+  white-space: nowrap;
   transform: rotate(2.5deg);
   opacity: 0.88;
 }
@@ -707,12 +714,17 @@
 }
 
 .stk-note-hint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 11.8px;
+  font-variant-numeric: tabular-nums;
   color: var(--sub);
   white-space: nowrap;
 }
 
 .stk-note-tools {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: 7px;
@@ -720,8 +732,10 @@
 }
 
 .stk-chip-btn {
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 4px;
   height: 30px;
   padding: 0 11px;
@@ -731,9 +745,15 @@
   color: #6a5342;
   font-size: 12.5px;
   font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
   transition:
     transform 0.2s var(--spring),
     background-color 0.2s;
+}
+
+.stk-chip-btn svg {
+  flex: none;
 }
 
 .stk-chip-btn:active {
@@ -782,7 +802,9 @@
 
 .stk-actions-sub .btn.stk-btn-sub {
   flex: 1;
+  min-width: 0;
   height: 38px;
+  padding: 0 12px;
   border-radius: 19px;
   font-size: 13.5px;
   background: rgba(255, 253, 248, 0.92);
@@ -1635,6 +1657,35 @@
   font-size: 11.5px;
   color: #9b8471;
   line-height: 1.4;
+}
+
+@media (max-width: 390px) {
+  .stk-modal-mask .stk-modal {
+    padding: 10px 14px calc(16px + var(--safe-b));
+  }
+
+  .stk-note-card {
+    padding: 13px 11px 9px;
+  }
+
+  .stk-note-foot {
+    gap: 6px;
+  }
+
+  .stk-note-hint {
+    font-size: 11.2px;
+  }
+
+  .stk-note-tools {
+    gap: 5px;
+  }
+
+  .stk-chip-btn {
+    height: 29px;
+    padding: 0 9px;
+    gap: 3px;
+    font-size: 12px;
+  }
 }
 
 @media (max-width: 380px) {

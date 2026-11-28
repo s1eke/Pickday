@@ -108,6 +108,7 @@
 }
 
 .capture-mark-pill {
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -119,6 +120,7 @@
   font-size: 12px;
   font-weight: 600;
   color: #7d6756;
+  white-space: nowrap;
   transition:
     background-color 0.18s,
     border-color 0.18s,
@@ -162,12 +164,21 @@
   flex-wrap: wrap;
 }
 
+.capture .section-title.capture-comment-head .link {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 .capture-comment-left {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
   flex-wrap: wrap;
+}
+
+.capture-comment-left > span:first-child {
+  white-space: nowrap;
 }
 
 .capture-persona-bar {
@@ -207,10 +218,23 @@
 }
 
 @media (max-width: 380px) {
+  .capture-date-opt {
+    padding: 0 5px;
+    font-size: 11.5px;
+  }
+
   .capture .seg.capture-style-seg button {
     min-width: 50px;
     padding: 0 6px;
     font-size: 12px;
+  }
+
+  .capture-comment-left {
+    gap: 6px;
+  }
+
+  .capture-persona-bar {
+    gap: 3px;
   }
 
   .capture-persona-pill {

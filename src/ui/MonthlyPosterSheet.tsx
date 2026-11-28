@@ -158,7 +158,7 @@ export function MonthlyPosterSheet({ year, month, pages, library, onClose }: Pro
           ) : error || !posterUrl ? (
             <div className="poster-loading">
               <span>海报生成遇到了一点小问题</span>
-              <button className="btn small" onClick={() => setRetrySeq((s) => s + 1)}>
+              <button className="btn small" style={{ marginLeft: 0 }} onClick={() => setRetrySeq((s) => s + 1)}>
                 重新生成
               </button>
             </div>

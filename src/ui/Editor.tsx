@@ -9,12 +9,13 @@ import { primeImageUrl } from '../lib/images'
 import { pickPhotos, shareFile } from '../lib/platform'
 import { canvasToBlob, renderPage } from '../lib/render'
 import { trackSave } from '../lib/saver'
-import { addToLibrary, deletePage, loadLibrary, loadPage, saveImage, savePage, saveThumb } from '../lib/store'
+import { addToLibrary, deletePage, listPages, loadLibrary, loadPage, saveImage, savePage, saveThumb } from '../lib/store'
 import { PAPERS, TIP_COLORS, TIP_FONT, TIP_STYLES, paperCss } from '../lib/tipstyle'
 import { PAGE_H, PAGE_W, uid } from '../lib/types'
 import type { Item, Page, PaperKind, StickerItem, StickerMeta, TipItem } from '../lib/types'
 import { CaptureSheet } from './CaptureSheet'
 import type { CaptureResult } from './CaptureSheet'
+import { DatePickerSheet } from './DatePickerSheet'
 import { Sheet, StickerImg, TipView, toast } from './common'
 import './editor-extra.css'
 import { Sparkles } from './fx'
@@ -148,7 +149,7 @@ function buildFallbackSummary(page: Page, lib: StickerMeta[]): string {
   return `${dateLabel} · ${weatherLabel}，${moodLabel}的一天也要留一页给今天`
 }
 
-type SheetKind = null | 'paper' | 'mood' | 'library' | 'tip' | 'layout'
+type SheetKind = null | 'paper' | 'mood' | 'library' | 'tip' | 'layout' | 'date'
 
 interface Props {
   date: string
@@ -194,6 +195,7 @@ export function Editor({
 
   const [library, setLibrary] = useState<StickerMeta[]>([])
   const [libFilter, setLibFilter] = useState<string>('all')
+  const [loadedMarkedDates, setLoadedMarkedDates] = useState<string[] | null>(null)
   const [k, setK] = useState(1)
   const [canUndo, setCanUndo] = useState(false)
   const [canRedo, setCanRedo] = useState(false)
@@ -832,6 +834,37 @@ export function Editor({
     [page],
   )
 
+  // 打开日期选择器时刷新本地已有记录日期，确保小红点/暖点标记准确
+  useEffect(() => {
+    if (sheet !== 'date') return
+    let alive = true
+    listPages()
+      .then((all) => {
+        if (!alive) return
+        setLoadedMarkedDates(all.filter((p) => p.items.length > 0).map((p) => p.date))
+      })
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [sheet])
+
+  const markedDates = useMemo(() => {
+    const out = new Set<string>()
+    if (loadedMarkedDates) {
+      for (const d of loadedMarkedDates) out.add(d)
+    } else if (pages) {
+      for (const p of pages) {
+        if (p.items.length > 0) out.add(p.date)
+      }
+    }
+    if (page) {
+      if (page.items.length > 0) out.add(page.date)
+      else out.delete(page.date)
+    }
+    return out
+  }, [loadedMarkedDates, pages, page])
+
   return (
     <div className="editor">
       <EditorTopbar
@@ -842,6 +875,7 @@ export function Editor({
         exporting={exporting}
         onBack={back}
         onSwitchDate={onSwitchDate ? switchToDate : undefined}
+        onOpenDatePicker={onSwitchDate ? () => setSheet('date') : undefined}
         onOpenReader={onOpenReader ? openReader : undefined}
         onUndo={undo}
         onRedo={redo}
@@ -1066,6 +1100,18 @@ export function Editor({
           onOpenLayout={() => setSheet('layout')}
           onOpenPaper={() => setSheet('paper')}
           onOpenMood={() => setSheet('mood')}
+        />
+      )}
+
+      {sheet === 'date' && onSwitchDate && (
+        <DatePickerSheet
+          value={date}
+          markedDates={markedDates}
+          onSelect={(nextDate) => {
+            setSheet(null)
+            void switchToDate(nextDate)
+          }}
+          onClose={() => setSheet(null)}
         />
       )}
 

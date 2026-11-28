@@ -10,8 +10,9 @@ import {
 import type { MoodKey, WeatherKey } from '../ui/icons'
 import { isBuiltinId } from './builtins'
 import { pad2 } from './dates'
+import { waitForCachedFont } from './font-cache'
 import { imageElement } from './images'
-import { INK, PAPERS, TIP_FONT } from './tipstyle'
+import { INK, PAPERS, getJournalFont } from './tipstyle'
 import type { Page, StickerItem, StickerMeta } from './types'
 
 export interface MoodStat {
@@ -357,7 +358,10 @@ export async function renderMonthlyPoster(stats: MonthlyStats): Promise<HTMLCanv
     Promise.all(shownWeathers.map((w) => loadSvgImg(weatherSvgDataUrl(w.key)))),
     Promise.all(stats.topItems.map((t) => (t.imgId ? imageElement(t.imgId) : Promise.resolve(null)))),
     Promise.all(stats.featuredImgIds.map((id) => imageElement(id))),
+    waitForCachedFont(800),
   ])
+
+  const posterFont = getJournalFont()
 
   const padX = 72
   const contentW = POSTER_W - padX * 2
@@ -377,7 +381,7 @@ export async function renderMonthlyPoster(stats: MonthlyStats): Promise<HTMLCanv
   ctx.stroke()
 
   ctx.fillStyle = '#c46c47'
-  ctx.font = `700 20px ${TIP_FONT}`
+  ctx.font = `700 20px ${posterFont}`
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
   ctx.fillText('MONTHLY JOURNAL', POSTER_W / 2, pillY + pillH / 2 + 1)
@@ -385,14 +389,14 @@ export async function renderMonthlyPoster(stats: MonthlyStats): Promise<HTMLCanv
 
   // 主标题
   ctx.fillStyle = INK
-  ctx.font = `700 54px ${TIP_FONT}`
+  ctx.font = `700 54px ${posterFont}`
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
   ctx.fillText(`${stats.year} 年 ${stats.month} 月 · 拾光月报`, POSTER_W / 2, 174)
 
   // 副标题
   ctx.fillStyle = '#8d7562'
-  ctx.font = `600 24px ${TIP_FONT}`
+  ctx.font = `600 24px ${posterFont}`
   const pct = stats.daysInMonth > 0 ? Math.round((stats.recordedDays / stats.daysInMonth) * 100) : 0
   ctx.fillText(`这一月留下了 ${stats.recordedDays} 页日常（覆盖 ${pct}% 的日子）`, POSTER_W / 2, 228)
 
@@ -430,24 +434,24 @@ export async function renderMonthlyPoster(stats: MonthlyStats): Promise<HTMLCanv
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
     ctx.fillStyle = sc.accent
-    ctx.font = `700 54px ${TIP_FONT}`
+    ctx.font = `700 54px ${posterFont}`
     const numW = ctx.measureText(sc.value).width
-    ctx.font = `600 22px ${TIP_FONT}`
+    ctx.font = `600 22px ${posterFont}`
     const unitW = ctx.measureText(sc.unit).width
     const totalW = numW + unitW + 6
     const startX = x + statW / 2 - totalW / 2
 
     ctx.textAlign = 'left'
-    ctx.font = `700 54px ${TIP_FONT}`
+    ctx.font = `700 54px ${posterFont}`
     ctx.fillStyle = sc.accent
     ctx.fillText(sc.value, startX, statY + 60)
 
-    ctx.font = `600 22px ${TIP_FONT}`
+    ctx.font = `600 22px ${posterFont}`
     ctx.fillStyle = '#8d7562'
     ctx.fillText(sc.unit, startX + numW + 6, statY + 72)
 
     ctx.textAlign = 'center'
-    ctx.font = `600 23px ${TIP_FONT}`
+    ctx.font = `600 23px ${posterFont}`
     ctx.fillStyle = '#6e5848'
     ctx.fillText(sc.label, x + statW / 2, statY + 116)
   })
@@ -475,7 +479,7 @@ export async function renderMonthlyPoster(stats: MonthlyStats): Promise<HTMLCanv
   ctx.textAlign = 'left'
   ctx.textBaseline = 'middle'
   ctx.fillStyle = INK
-  ctx.font = `700 30px ${TIP_FONT}`
+  ctx.font = `700 30px ${posterFont}`
   ctx.fillText('本月心情', padX + 32, moodBoxY + 42)
 
   // 右上角显示天气概况胶囊（最多 3 个）
@@ -485,7 +489,7 @@ export async function renderMonthlyPoster(stats: MonthlyStats): Promise<HTMLCanv
       const w = shownWeathers[i]
       const wImg = weatherImgs[i]
       const label = `${w.label} ${w.count}`
-      ctx.font = `600 20px ${TIP_FONT}`
+      ctx.font = `600 20px ${posterFont}`
       const tw = ctx.measureText(label).width
       const chipW = tw + 52
       const chipH = 36
@@ -524,7 +528,7 @@ export async function renderMonthlyPoster(stats: MonthlyStats): Promise<HTMLCanv
       ctx.textAlign = 'left'
       ctx.textBaseline = 'middle'
       ctx.fillStyle = INK
-      ctx.font = `600 24px ${TIP_FONT}`
+      ctx.font = `600 24px ${posterFont}`
       ctx.fillText(m.label, labelX, cy)
 
       // 轨道
@@ -541,14 +545,14 @@ export async function renderMonthlyPoster(stats: MonthlyStats): Promise<HTMLCanv
       // 数值
       ctx.textAlign = 'right'
       ctx.fillStyle = '#7a6452'
-      ctx.font = `600 22px ${TIP_FONT}`
+      ctx.font = `600 22px ${posterFont}`
       ctx.fillText(`${m.count}天 · ${Math.round(m.ratio * 100)}%`, padX + contentW - 32, cy)
     })
   } else {
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
     ctx.fillStyle = '#9a8674'
-    ctx.font = `600 24px ${TIP_FONT}`
+    ctx.font = `600 24px ${posterFont}`
     ctx.fillText('本月还没有心情记录', POSTER_W / 2, moodBoxY + moodBoxH / 2 + 12)
   }
 
@@ -574,7 +578,7 @@ export async function renderMonthlyPoster(stats: MonthlyStats): Promise<HTMLCanv
   ctx.textAlign = 'left'
   ctx.textBaseline = 'middle'
   ctx.fillStyle = INK
-  ctx.font = `700 30px ${TIP_FONT}`
+  ctx.font = `700 30px ${posterFont}`
   ctx.fillText('本月常客 Top 3', padX + 32, topBoxY + 42)
 
   if (stats.topItems.length > 0) {
@@ -603,7 +607,7 @@ export async function renderMonthlyPoster(stats: MonthlyStats): Promise<HTMLCanv
       ctx.fillStyle = rankColors[i] ?? '#e58f6b'
       ctx.fill()
       ctx.fillStyle = '#ffffff'
-      ctx.font = `700 18px ${TIP_FONT}`
+      ctx.font = `700 18px ${posterFont}`
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
       ctx.fillText(String(i + 1), badgeX, badgeY + 1)
@@ -630,18 +634,18 @@ export async function renderMonthlyPoster(stats: MonthlyStats): Promise<HTMLCanv
       ctx.textAlign = 'left'
       ctx.textBaseline = 'middle'
       ctx.fillStyle = INK
-      ctx.font = `700 25px ${TIP_FONT}`
+      ctx.font = `700 25px ${posterFont}`
       ctx.fillText(fitText(ctx, item.label, Math.max(80, maxLabelW)), textLeft, cardY + 36)
 
       ctx.fillStyle = '#8d7562'
-      ctx.font = `600 20px ${TIP_FONT}`
+      ctx.font = `600 20px ${posterFont}`
       ctx.fillText(`出现 ${item.count} 次`, textLeft, cardY + 72)
     })
   } else {
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
     ctx.fillStyle = '#9a8674'
-    ctx.font = `600 23px ${TIP_FONT}`
+    ctx.font = `600 23px ${posterFont}`
     ctx.fillText('拍下更多生活小物，解锁你的月度常客榜单', POSTER_W / 2, topBoxY + 132)
   }
 
@@ -667,7 +671,7 @@ export async function renderMonthlyPoster(stats: MonthlyStats): Promise<HTMLCanv
   ctx.textAlign = 'left'
   ctx.textBaseline = 'middle'
   ctx.fillStyle = INK
-  ctx.font = `700 30px ${TIP_FONT}`
+  ctx.font = `700 30px ${posterFont}`
   ctx.fillText('本月拾光碎片', padX + 32, colBoxY + 42)
 
   const validStickers = collageImgs.filter((img): img is HTMLImageElement => Boolean(img && img.naturalWidth > 0))
@@ -698,7 +702,7 @@ export async function renderMonthlyPoster(stats: MonthlyStats): Promise<HTMLCanv
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
     ctx.fillStyle = '#9a8674'
-    ctx.font = `600 24px ${TIP_FONT}`
+    ctx.font = `600 24px ${posterFont}`
     ctx.fillText('这个月留白温柔，等下一次快门填满', POSTER_W / 2, colBoxY + colBoxH / 2 + 14)
   }
 
@@ -708,11 +712,11 @@ export async function renderMonthlyPoster(stats: MonthlyStats): Promise<HTMLCanv
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
   ctx.fillStyle = INK
-  ctx.font = `700 28px ${TIP_FONT}`
+  ctx.font = `700 28px ${posterFont}`
   ctx.fillText('拾光 · Pickday', POSTER_W / 2, 1592)
 
   ctx.fillStyle = '#9a8674'
-  ctx.font = `500 18px ${TIP_FONT}`
+  ctx.font = `500 18px ${posterFont}`
   ctx.fillText('把今天遇到的小东西，贴进日常', POSTER_W / 2, 1622)
 
   return canvas

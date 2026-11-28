@@ -12,7 +12,13 @@
   /* 动效用的两条曲线：带一点回弹的 / 干脆利落减速的 */
   --spring: cubic-bezier(0.3, 1.45, 0.5, 1);
   --out: cubic-bezier(0.16, 1, 0.3, 1);
-  --font: 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Noto Sans SC', system-ui, -apple-system, sans-serif;
+  --font-sans: 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Noto Sans SC', system-ui, -apple-system, sans-serif;
+  --font: var(--font-sans);
+}
+
+/* 启用离线手写字体且作用域为全局（默认）时，全应用界面与手账统一使用霞鹜文楷 */
+html[data-handfont='on']:not([data-handfont-scope='journal']) {
+  --font: 'LXGW WenKai Screen', var(--font-sans);
 }
 
 * {

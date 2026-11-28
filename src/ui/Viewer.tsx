@@ -409,32 +409,6 @@ export function Viewer({
                     }
                   }}
                 />
-                <div className="sview-edit-bar">
-                  <span className={'sview-counter' + (draft.length >= 90 ? ' sview-counter-near' : '')}>
-                    {draft.length}/100
-                  </span>
-                  <div className="sview-edit-btns">
-                    <button
-                      type="button"
-                      className="sview-pill-btn"
-                      onPointerDown={(e) => e.preventDefault()}
-                      onClick={reroll}
-                      title="随机换一句"
-                    >
-                      <span className="sview-dice" ref={dice}>
-                        <Icon name="dice" size={15} />
-                      </span>
-                      换一句
-                    </button>
-                    <button type="button" className="sview-pill-btn" onClick={cancelEdit}>
-                      取消
-                    </button>
-                    <button type="button" className="sview-pill-btn sview-pill-btn-primary" onClick={saveEdit}>
-                      <Icon name="check" size={15} />
-                      保存
-                    </button>
-                  </div>
-                </div>
               </div>
             ) : comment ? (
               <div
@@ -479,8 +453,35 @@ export function Viewer({
             )}
           </div>
 
-          {/* 纸卡底部操作栏：换一句 / 改一改 / 复制 / 贴页内(可选) / 存单卡（浏览态显示） */}
-          {!editing && (
+          {/* 纸卡底部操作栏：编辑态（字数 + 换一句/取消/保存） / 浏览态（换一句/改一改/复制/贴页内/存单卡） */}
+          {draft !== null ? (
+            <div className="sview-edit-bar">
+              <span className={'sview-counter' + (draft.length >= 90 ? ' sview-counter-near' : '')}>
+                {draft.length}/100
+              </span>
+              <div className="sview-edit-btns">
+                <button
+                  type="button"
+                  className="sview-pill-btn sview-pill-btn-reroll"
+                  onPointerDown={(e) => e.preventDefault()}
+                  onClick={reroll}
+                  title="随机换一句"
+                >
+                  <span className="sview-dice" ref={dice}>
+                    <Icon name="dice" size={14} />
+                  </span>
+                  <span>换一句</span>
+                </button>
+                <button type="button" className="sview-pill-btn" onClick={cancelEdit}>
+                  <span>取消</span>
+                </button>
+                <button type="button" className="sview-pill-btn sview-pill-btn-primary" onClick={saveEdit}>
+                  <Icon name="check" size={14} />
+                  <span>保存</span>
+                </button>
+              </div>
+            </div>
+          ) : (
             <div className="sview-toolbar">
               <button
                 type="button"

@@ -1,15 +1,6 @@
-// 我的：统计、扩展偏好、抠图引擎、离线字体包、安装指引、隐私锁、WebDAV 云同步、存储与备份
+// 我的：精简清爽的分组设置列表，点选每项打开对应的底部弹层（零功能删减，视觉减负）
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { getSegSpec, setSegModelMode, type SegModelMode } from '../ai/client'
-import {
-  HD_MODEL_EXPECTED_BYTES,
-  deleteHdModel,
-  downloadHdModel,
-  formatModelBytes,
-  getHdModelState,
-  type HdDownloadProgress,
-  type HdModelState,
-} from '../ai/hd-model'
+import { COMMENT_PERSONAS, getCommentPersona, setCommentPersona, type CommentPersona } from '../ai/comment'
 import { isBuiltinId } from '../lib/builtins'
 import { dateKey } from '../lib/dates'
 import {
@@ -19,9 +10,12 @@ import {
   formatFontBytes,
   getFontCacheState,
   setFontEnabled,
+  setFontScope,
   type FontCacheState,
   type FontDownloadProgress,
+  type FontScope,
 } from '../lib/font-cache'
+import { getReminderConfig, type ReminderConfig } from '../lib/native-extras'
 import { canPromptInstall, isIOS, isNative, isStandalone, onInstallChange, promptInstall, shareFile } from '../lib/platform'
 import { getLockConfig, type PrivacyLockConfig } from '../lib/privacy-lock'
 import {
@@ -50,12 +44,15 @@ import {
 import { BackupImportSheet } from './BackupImportSheet'
 import { formatAutoLockLabel, PrivacyLockSettingsSheet } from './LockScreen'
 import { AppLogo } from './Logo'
-import { toast } from './common'
+import { BellIcon, ReminderSettingsPanel, formatReminderTime } from './ReminderCard'
+import { Sheet, toast } from './common'
 import { CountUp } from './fx'
 import { Icon } from './icons'
 import './me-extra.css'
 
 const FOURTEEN_DAYS_MS = 14 * 24 * 60 * 60 * 1000
+
+type ActiveSheet = 'persona' | 'font' | 'reminder' | 'backup' | 'webdav' | 'install' | 'about' | null
 
 function formatStorageMb(bytes: number): string {
   const mb = bytes / (1024 * 1024)
@@ -87,27 +84,23 @@ export function Me({
   extraCards?: ReactNode
 }) {
   const [, force] = useState(0)
+  const [activeSheet, setActiveSheet] = useState<ActiveSheet>(null)
   const [busy, setBusy] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
-  const abortRef = useRef<AbortController | null>(null)
   const fontAbortRef = useRef<AbortController | null>(null)
 
-  const [hdState, setHdState] = useState<HdModelState>({
-    available: false,
-    source: 'none',
-    bytes: 0,
-    preferredMode: 'standard',
-  })
-  const [activeMode, setActiveMode] = useState<SegModelMode>('standard')
-  const [downloading, setDownloading] = useState(false)
-  const [switching, setSwitching] = useState(false)
-  const [progress, setProgress] = useState<HdDownloadProgress | null>(null)
-  const [hdError, setHdError] = useState<string | null>(null)
+  // 评语语气
+  const [persona, setPersona] = useState<CommentPersona>(() => getCommentPersona())
 
+  // 每日提醒状态（用于在列表行实时展示摘要）
+  const [reminderCfg, setReminderCfg] = useState<ReminderConfig>({ enabled: false, hour: 21, minute: 0 })
+
+  // 离线手写字体包
   const [fontState, setFontState] = useState<FontCacheState>({
     cached: false,
     enabled: false,
     loaded: false,
+    scope: 'global',
     source: 'none',
     bytes: 0,
   })
@@ -116,10 +109,9 @@ export function Me({
   const [fontProgress, setFontProgress] = useState<FontDownloadProgress | null>(null)
   const [fontError, setFontError] = useState<string | null>(null)
 
+  // 存储与备份
   const [storageInfo, setStorageInfo] = useState<{ usage: number; quota: number } | null>(null)
   const [lastBackupAt, setLastBackupAtState] = useState<number | null>(() => getLastBackupAt())
-
-  // 备份恢复预检弹层
   const [pendingImport, setPendingImport] = useState<{
     file: Blob
     sourceLabel: string
@@ -159,19 +151,14 @@ export function Me({
 
   useEffect(() => {
     let alive = true
-    Promise.all([getHdModelState(), getSegSpec().catch(() => null), getFontCacheState()]).then(
-      ([st, spec, fState]) => {
-        if (!alive) return
-        setHdState(st)
-        if (spec) setActiveMode(spec.mode)
-        else setActiveMode(st.available ? st.preferredMode : 'standard')
-        setFontState(fState)
-      },
-    )
+    Promise.all([getFontCacheState(), getReminderConfig()]).then(([fState, remCfg]) => {
+      if (!alive) return
+      setFontState(fState)
+      setReminderCfg(remCfg)
+    })
     refreshStorageEstimate()
     return () => {
       alive = false
-      abortRef.current?.abort()
       fontAbortRef.current?.abort()
     }
   }, [refreshStorageEstimate])
@@ -182,82 +169,13 @@ export function Me({
 
   const userStickers = library.filter((s) => !s.builtin && !isBuiltinId(s.imgId))
   const comments = pages.reduce((n, p) => n + p.items.filter((i) => i.kind === 'sticker' && i.comment).length, 0)
+  const activePersonaMeta = COMMENT_PERSONAS.find((p) => p.key === persona) ?? COMMENT_PERSONAS[0]
 
-  const doDownloadHd = async () => {
-    if (downloading || switching) return
-    setHdError(null)
-    setDownloading(true)
-    setProgress({ loaded: 0, total: HD_MODEL_EXPECTED_BYTES, percent: 0, sourceLabel: '连接模型源' })
-    const ac = new AbortController()
-    abortRef.current = ac
-    try {
-      const res = await downloadHdModel((p) => setProgress(p), ac.signal)
-      const spec = await setSegModelMode('hd')
-      const nextState = await getHdModelState()
-      setHdState({ ...nextState, available: true, bytes: res.bytes || nextState.bytes })
-      setActiveMode(spec.mode)
-      refreshStorageEstimate()
-      toast(spec.mode === 'hd' ? '高清抠图模型已就绪并启用' : '模型已缓存，可在下方切换')
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
-        toast('已取消下载')
-      } else {
-        const msg = err instanceof Error ? err.message : '高清模型下载失败，请稍后重试'
-        setHdError(msg)
-        toast(msg)
-      }
-    } finally {
-      abortRef.current = null
-      setDownloading(false)
-      setProgress(null)
-    }
-  }
-
-  const doCancelDownload = () => {
-    abortRef.current?.abort()
-  }
-
-  const doSwitchMode = async (mode: SegModelMode) => {
-    if (switching || downloading || mode === activeMode) return
-    if (mode === 'hd' && !hdState.available) return
-    setHdError(null)
-    setSwitching(true)
-    try {
-      const spec = await setSegModelMode(mode)
-      setActiveMode(spec.mode)
-      if (mode === 'hd' && spec.mode !== 'hd') {
-        const nextState = await getHdModelState()
-        setHdState(nextState)
-        setHdError('高清模型加载失败，已自动切回标准模型')
-        toast('高清模型加载失败，已回退标准模式')
-      } else {
-        setHdState((prev) => ({ ...prev, preferredMode: spec.mode }))
-        toast(spec.mode === 'hd' ? '已切换为高清精细抠图 (IS-Net)' : '已切换为标准极速抠图 (TRACER)')
-      }
-    } catch {
-      toast('切换引擎失败，已保持当前模式')
-    } finally {
-      setSwitching(false)
-    }
-  }
-
-  const doDeleteHd = async () => {
-    if (downloading || switching) return
-    setHdError(null)
-    setSwitching(true)
-    try {
-      await deleteHdModel()
-      const spec = await setSegModelMode('standard')
-      const nextState = await getHdModelState()
-      setHdState(nextState)
-      setActiveMode(spec.mode)
-      refreshStorageEstimate()
-      toast('已删除高清模型缓存')
-    } catch {
-      toast('清理缓存失败')
-    } finally {
-      setSwitching(false)
-    }
+  const pickPersona = (next: CommentPersona) => {
+    setPersona(next)
+    setCommentPersona(next)
+    const meta = COMMENT_PERSONAS.find((p) => p.key === next)
+    if (meta) toast(`评语语气已切换为「${meta.name}」`)
   }
 
   const doDownloadFont = async () => {
@@ -272,7 +190,7 @@ export function Me({
       const next = await getFontCacheState()
       setFontState({ ...next, cached: true, bytes: res.bytes || next.bytes })
       refreshStorageEstimate()
-      toast('手写字体包已就绪并启用')
+      toast(next.scope === 'global' ? '霞鹜文楷已就绪并全局启用' : '霞鹜文楷已就绪并启用')
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
         toast('已取消下载')
@@ -301,12 +219,25 @@ export function Me({
       await setFontEnabled(nextEnabled)
       const next = await getFontCacheState()
       setFontState(next)
-      toast(nextEnabled ? '已启用霞鹜文楷手写字体' : '已暂停手写字体，恢复系统默认字体')
+      toast(
+        nextEnabled
+          ? next.scope === 'global'
+            ? '已全局启用霞鹜文楷手写字体'
+            : '已启用霞鹜文楷（仅手账内容）'
+          : '已恢复系统默认字体',
+      )
     } catch {
       toast('切换字体状态失败')
     } finally {
       setFontBusy(false)
     }
+  }
+
+  const doChangeFontScope = (nextScope: FontScope) => {
+    if (fontDownloading || fontBusy || nextScope === fontState.scope) return
+    setFontScope(nextScope)
+    setFontState((prev) => ({ ...prev, scope: nextScope }))
+    toast(nextScope === 'global' ? '字体已设为全局生效（整个应用与手账）' : '字体已设为仅手账内容生效')
   }
 
   const doDeleteFont = async () => {
@@ -348,6 +279,7 @@ export function Me({
     setBusy(true)
     try {
       const inspection = await inspectBackup(file)
+      setActiveSheet(null)
       setPendingImport({ file, sourceLabel, inspection })
     } catch (e) {
       toast(e instanceof Error ? e.message : '这个文件读不了')
@@ -485,6 +417,7 @@ export function Me({
     try {
       const blob = await downloadBackupFromWebDav(cfg)
       const inspection = await inspectBackup(blob)
+      setActiveSheet(null)
       setPendingImport({
         file: blob,
         sourceLabel: 'WebDAV 云端备份',
@@ -512,33 +445,63 @@ export function Me({
     storageInfo && storageInfo.quota > 0 ? Math.min(100, (storageInfo.usage / storageInfo.quota) * 100) : 0
   const needsBackupReminder =
     pages.length >= 3 && (lastBackupAt === null || Date.now() - lastBackupAt > FOURTEEN_DAYS_MS)
-  const backupReminderText = lastBackupAt === null ? '建议导出首份备份' : '已超 14 天未备份'
+  const backupReminderText = lastBackupAt === null ? '建议备份' : '超 14 天未备份'
   const davConfigured = Boolean(davCfg.url.trim())
   const totalOrphans = gcScan ? gcScan.orphanImageIds.length + gcScan.orphanThumbDates.length : 0
+  const showInstallRow = !isNative && !isStandalone()
+
+  // 各设置行的简洁实时状态文案
+  const fontRowValue = fontDownloading && fontProgress
+    ? `下载中 ${fontProgress.percent}%`
+    : fontState.cached
+      ? fontState.enabled
+        ? fontState.scope === 'global'
+          ? '霞鹜文楷 · 全局'
+          : '霞鹜文楷 · 手账'
+        : '系统默认'
+      : '未下载'
+
+  const reminderRowValue = reminderCfg.enabled
+    ? `每天 ${formatReminderTime(reminderCfg.hour, reminderCfg.minute)}`
+    : '未开启'
+
+  const backupRowValue = lastBackupAt
+    ? formatLastBackupTime(lastBackupAt)
+    : storageInfo
+      ? formatStorageMb(storageInfo.usage)
+      : '仅存本机'
+
+  const davRowValue = davBusy
+    ? '同步中…'
+    : davConfigured
+      ? davCfg.lastSyncAt
+        ? formatLastBackupTime(davCfg.lastSyncAt)
+        : '已配置'
+      : '未配置'
 
   return (
-    <div className="home">
-      <header className="home-head">
+    <div className="home me-page">
+      <header className="home-head me-head">
         <div>
           <h1>我的</h1>
           <p>慢慢记，拾起的时光会攒成厚厚一本</p>
         </div>
       </header>
 
-      <section className="card stats">
-        <div>
+      <section className="me-stats" aria-label="手账统计">
+        <div className="me-stat-item">
           <b>
             <CountUp value={pages.length} />
           </b>
           <span>页手账</span>
         </div>
-        <div>
+        <div className="me-stat-item">
           <b>
             <CountUp value={userStickers.length} />
           </b>
-          <span>张自制贴纸</span>
+          <span>自制贴纸</span>
         </div>
-        <div>
+        <div className="me-stat-item">
           <b>
             <CountUp value={comments} />
           </b>
@@ -548,628 +511,631 @@ export function Me({
 
       {extraCards}
 
-      <section className="card">
-        <div className="me-card-head">
-          <h3>
-            <Icon name="shield" size={16} />
-            隐私锁
-          </h3>
-          <span className="ver-pill">{lockCfg.enabled ? '已开启' : '未开启'}</span>
+      {/* 组 1：手账体验 */}
+      <section className="me-group" aria-label="手账体验">
+        <div className="me-group-title">手账体验</div>
+        <div className="me-list">
+          <button type="button" className="me-row" onClick={() => setActiveSheet('persona')}>
+            <span className="me-row-icon tone-coral">
+              <Icon name="sparkles" size={17} />
+            </span>
+            <span className="me-row-title">评语语气</span>
+            <span className="me-row-right">
+              <span className="me-row-val">{activePersonaMeta.name}</span>
+              <Icon name="chevron-right" size={16} className="me-row-chevron" />
+            </span>
+          </button>
+
+          <button type="button" className="me-row" onClick={() => setActiveSheet('font')}>
+            <span className="me-row-icon tone-amber">
+              <Icon name="text" size={17} />
+            </span>
+            <span className="me-row-title">字体样式</span>
+            <span className="me-row-right">
+              <span className={`me-row-val${fontState.cached && fontState.enabled ? ' on' : ''}`}>{fontRowValue}</span>
+              <Icon name="chevron-right" size={16} className="me-row-chevron" />
+            </span>
+          </button>
+
+          <button type="button" className="me-row" onClick={() => setActiveSheet('reminder')}>
+            <span className="me-row-icon tone-mint">
+              <BellIcon size={17} />
+            </span>
+            <span className="me-row-title">每日提醒</span>
+            <span className="me-row-right">
+              <span className={`me-row-val${reminderCfg.enabled ? ' on' : ''}`}>{reminderRowValue}</span>
+              <Icon name="chevron-right" size={16} className="me-row-chevron" />
+            </span>
+          </button>
         </div>
-        <p className="p">
-          {lockCfg.enabled
-            ? `已启用 ${lockCfg.pinLength === 6 ? '6 位' : '4 位'}数字密码，${formatAutoLockLabel(lockCfg.autoLockMinutes)}。`
-            : '设置 4 位或 6 位本地数字密码，离开应用一段时间或重新打开时锁定手账，防止他人翻看。'}
-        </p>
-        <div className="me-lock-row">
-          <span className="me-lock-meta">
-            {lockCfg.enabled ? (
+      </section>
+
+      {/* 组 2：隐私与数据 */}
+      <section className="me-group" aria-label="隐私与数据">
+        <div className="me-group-title">隐私与数据</div>
+        <div className="me-list">
+          <button type="button" className="me-row" onClick={() => setLockSheetOpen(true)}>
+            <span className="me-row-icon tone-plum">
+              <Icon name="shield" size={17} />
+            </span>
+            <span className="me-row-title">隐私锁</span>
+            <span className="me-row-right">
+              <span className={`me-row-val${lockCfg.enabled ? ' on' : ''}`}>
+                {lockCfg.enabled ? '已开启' : '未开启'}
+              </span>
+              <Icon name="chevron-right" size={16} className="me-row-chevron" />
+            </span>
+          </button>
+
+          <button type="button" className="me-row" onClick={() => setActiveSheet('backup')}>
+            <span className="me-row-icon tone-coral">
+              <Icon name="archive" size={17} />
+            </span>
+            <span className="me-row-title">备份与存储</span>
+            <span className="me-row-right">
+              {needsBackupReminder ? (
+                <span className="me-row-alert">
+                  <span className="me-row-alert-dot" aria-hidden="true" />
+                  {backupReminderText}
+                </span>
+              ) : (
+                <span className="me-row-val">{backupRowValue}</span>
+              )}
+              <Icon name="chevron-right" size={16} className="me-row-chevron" />
+            </span>
+          </button>
+
+          <button type="button" className="me-row" onClick={() => setActiveSheet('webdav')}>
+            <span className="me-row-icon tone-mint">
+              <Icon name="upload" size={17} />
+            </span>
+            <span className="me-row-title">云端同步</span>
+            <span className="me-row-right">
+              <span className={`me-row-val${davConfigured ? ' on' : ''}`}>{davRowValue}</span>
+              <Icon name="chevron-right" size={16} className="me-row-chevron" />
+            </span>
+          </button>
+        </div>
+      </section>
+
+      {/* 组 3：应用与关于 */}
+      <section className="me-group" aria-label={showInstallRow ? '应用与关于' : '关于'}>
+        <div className="me-group-title">{showInstallRow ? '应用与关于' : '关于'}</div>
+        <div className="me-list">
+          {showInstallRow && (
+            <button type="button" className="me-row" onClick={() => setActiveSheet('install')}>
+              <span className="me-row-icon tone-amber">
+                <Icon name="smartphone" size={17} />
+              </span>
+              <span className="me-row-title">安装到桌面</span>
+              <span className="me-row-right">
+                <span className="me-row-val">{canPromptInstall() ? '一键安装' : '查看指引'}</span>
+                <Icon name="chevron-right" size={16} className="me-row-chevron" />
+              </span>
+            </button>
+          )}
+
+          <button type="button" className="me-row" onClick={() => setActiveSheet('about')}>
+            <span className="me-row-icon tone-logo">
+              <AppLogo size={30} variant="badge" />
+            </span>
+            <span className="me-row-title">关于拾光</span>
+            <span className="me-row-right">
+              <span className="me-row-val mono">v{APP_VERSION}</span>
+              <Icon name="chevron-right" size={16} className="me-row-chevron" />
+            </span>
+          </button>
+        </div>
+      </section>
+
+      {/* 隐藏的本地备份导入文件选择器，保持常驻避免弹层切换丢失 */}
+      <input
+        ref={fileRef}
+        type="file"
+        accept=".zip,application/zip"
+        hidden
+        onChange={(e) => doSelectImportFile(e.target.files?.[0])}
+      />
+
+      {/* 弹层 1：评语语气 */}
+      {activeSheet === 'persona' && (
+        <Sheet title="评语语气" onClose={() => setActiveSheet(null)}>
+          <div className="me-sheet-body">
+            <p className="me-sheet-desc">
+              拍照自动写评语、换一句与「今日小结」默认使用的语气风格，也可在拍照确认页随时切换。
+            </p>
+            <div role="radiogroup" aria-label="选择评语语气包" className="me-persona-grid">
+              {COMMENT_PERSONAS.map((item) => {
+                const active = item.key === persona
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    className={`bi-radio-card${active ? ' active' : ''}`}
+                    onClick={() => pickPersona(item.key)}
+                  >
+                    <div className="bi-radio-top">
+                      <span>{item.name}</span>
+                      {active && <Icon name="check" size={14} />}
+                    </div>
+                    <div className="bi-radio-desc">{item.desc}</div>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        </Sheet>
+      )}
+
+      {/* 弹层 2：字体样式（全局生效） */}
+      {activeSheet === 'font' && (
+        <Sheet title="字体样式" onClose={() => setActiveSheet(null)}>
+          <div className="me-sheet-body">
+            <p className="me-sheet-desc">
+              {fontState.cached
+                ? fontState.enabled
+                  ? fontState.scope === 'global'
+                    ? '已全局启用「霞鹜文楷」：整个应用的界面文字、手账标签、评语与导出图片均已生效。'
+                    : '当前仅对手账内容生效：应用界面保持系统默认字体，手账标签、评语与导出图片使用「霞鹜文楷」。'
+                  : '「霞鹜文楷」已缓存在本机，开启后默认应用于整个应用界面、手账与导出图片。'
+                : '按需下载开源手写体「霞鹜文楷屏幕版」（常用字子集约 2.1 MB），一次缓存、永久离线。启用后默认应用于整个应用界面、手账标签、评语与导出图片。'}
+            </p>
+
+            {fontDownloading && fontProgress ? (
+              <div className="me-progress-box">
+                <div className="me-progress-top">
+                  <span>正在下载手写字体包（{fontProgress.sourceLabel}）</span>
+                  <strong>{fontProgress.percent}%</strong>
+                </div>
+                <div className="me-progress-track">
+                  <div className="me-progress-fill" style={{ width: `${Math.max(3, fontProgress.percent)}%` }} />
+                </div>
+                <div className="me-progress-foot">
+                  <span>
+                    {formatFontBytes(fontProgress.loaded)} / {formatFontBytes(fontProgress.total)}
+                  </span>
+                  <button type="button" className="btn small" onClick={doCancelFontDownload}>
+                    取消下载
+                  </button>
+                </div>
+              </div>
+            ) : fontState.cached ? (
               <>
-                密码保护：<strong>仅本机哈希校验</strong>
+                <div className={`me-font-switch-row${fontState.enabled ? ' active' : ''}`}>
+                  <div className="me-font-switch-copy">
+                    <div className="me-font-switch-title">
+                      {fontState.enabled ? '已启用霞鹜文楷手写字体' : '启用霞鹜文楷手写字体'}
+                    </div>
+                    <div className="me-font-switch-sub">LXGW WenKai Screen · 立即生效无需重启</div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={fontState.enabled}
+                    aria-label="切换霞鹜文楷手写字体"
+                    className="me-switch"
+                    disabled={fontBusy}
+                    onClick={doToggleFont}
+                  />
+                </div>
+
+                {fontState.enabled && (
+                  <>
+                    <div className="me-scope-box">
+                      <span className="me-scope-label">应用范围</span>
+                      <div className="me-scope-seg" role="radiogroup" aria-label="选择手写字体生效范围">
+                        <button
+                          type="button"
+                          role="radio"
+                          aria-checked={fontState.scope === 'global'}
+                          className={`me-scope-btn${fontState.scope === 'global' ? ' on' : ''}`}
+                          onClick={() => doChangeFontScope('global')}
+                        >
+                          <strong>全局生效</strong>
+                          <span>整个应用与手账</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="radio"
+                          aria-checked={fontState.scope === 'journal'}
+                          className={`me-scope-btn${fontState.scope === 'journal' ? ' on' : ''}`}
+                          onClick={() => doChangeFontScope('journal')}
+                        >
+                          <strong>仅手账内容</strong>
+                          <span>标签、评语与导出</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="me-font-preview">
+                      <span className="me-font-preview-tag">字体预览</span>
+                      慢慢记，把今天的微光折进手账纸里。
+                    </div>
+                  </>
+                )}
+
+                <div className="me-cache-foot">
+                  <span className="hint">已离线缓存（{formatFontBytes(fontState.bytes || FONT_EXPECTED_BYTES)}）</span>
+                  <button type="button" className="btn small danger" disabled={fontBusy} onClick={doDeleteFont}>
+                    <Icon name="trash" size={14} />
+                    清理字体缓存
+                  </button>
+                </div>
               </>
             ) : (
-              '纯本地锁定，不上传云端'
-            )}
-          </span>
-          <button
-            type="button"
-            className={`btn small${lockCfg.enabled ? '' : ' primary'}`}
-            style={{ marginLeft: 0 }}
-            onClick={() => setLockSheetOpen(true)}
-          >
-            {lockCfg.enabled ? '管理隐私锁' : '设置隐私锁'}
-          </button>
-        </div>
-      </section>
-
-      <section className="card">
-        <div className="me-card-head">
-          <h3>
-            <Icon name="archive" size={16} />
-            备份与存储
-          </h3>
-          {needsBackupReminder && <span className="me-remind-pill">{backupReminderText}</span>}
-        </div>
-        <p className="p">手账只保存在这台设备上。换手机或清理浏览器数据前，记得导出一份 ZIP 备份。</p>
-
-        {storageInfo && (
-          <div className="me-storage-box">
-            <div className="me-storage-row">
-              <span>本机已用空间</span>
-              <strong>
-                {formatStorageMb(storageInfo.usage)} / {formatStorageMb(storageInfo.quota)}
-              </strong>
-            </div>
-            <div
-              className="me-storage-bar"
-              role="progressbar"
-              aria-label="本机存储占用"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={Math.round(storagePercent)}
-            >
-              <div
-                className={`me-storage-fill${storagePercent >= 80 ? ' warn' : ''}`}
-                style={{ width: `${storageInfo.usage > 0 ? Math.max(2, storagePercent) : 0}%` }}
-              />
-            </div>
-          </div>
-        )}
-
-        <div className="me-backup-meta">
-          <span>
-            上次备份时间：<strong>{formatLastBackupTime(lastBackupAt)}</strong>
-          </span>
-        </div>
-
-        <div className="row">
-          <button type="button" className="btn" disabled={busy} onClick={doExport}>
-            <Icon name="download" size={16} />
-            导出备份 (.zip)
-          </button>
-          <button type="button" className="btn" disabled={busy} onClick={() => fileRef.current?.click()}>
-            <Icon name="upload" size={16} />
-            从备份恢复
-          </button>
-          <input
-            ref={fileRef}
-            type="file"
-            accept=".zip,application/zip"
-            hidden
-            onChange={(e) => doSelectImportFile(e.target.files?.[0])}
-          />
-        </div>
-
-        <div className="me-gc-box">
-          <div className="me-gc-copy">
-            {!gcScan ? (
-              <span>可扫描删除手账或贴纸后残留的孤儿图片与旧缩略图。</span>
-            ) : totalOrphans === 0 ? (
-              <span>
-                <strong>本机缓存很干净</strong>，未发现冗余图片或旧缩略图。
-              </span>
-            ) : (
-              <span>
-                发现 <strong>{gcScan.orphanImageIds.length}</strong> 张孤儿图片
-                {gcScan.orphanThumbDates.length > 0 ? (
-                  <>
-                    、<strong>{gcScan.orphanThumbDates.length}</strong> 张旧缩略图
-                  </>
-                ) : null}
-                ，可释放 <strong>{formatStorageMb(gcScan.totalBytes)}</strong>
-              </span>
-            )}
-          </div>
-          <div className="me-gc-actions">
-            <button
-              type="button"
-              className="btn small"
-              disabled={gcScanning || gcCleaning}
-              onClick={doScanOrphans}
-            >
-              {gcScanning ? '扫描中…' : gcScan ? '重新扫描' : '扫描冗余缓存'}
-            </button>
-            {totalOrphans > 0 && (
               <button
                 type="button"
-                className="btn small danger"
-                disabled={gcScanning || gcCleaning}
-                onClick={doCleanOrphans}
+                className="btn primary"
+                style={{ width: '100%' }}
+                disabled={fontDownloading || fontBusy}
+                onClick={doDownloadFont}
               >
-                <Icon name="trash" size={14} />
-                {gcCleaning ? '清理中…' : '一键清理'}
+                <Icon name="download" size={16} />
+                下载霞鹜文楷字体包（约 {formatFontBytes(FONT_EXPECTED_BYTES)}）
               </button>
             )}
+
+            {fontError && <p className="hint me-error-hint">{fontError}</p>}
           </div>
-        </div>
-      </section>
+        </Sheet>
+      )}
 
-      <section className="card">
-        <div className="me-card-head">
-          <h3>
-            <Icon name="upload" size={16} />
-            云端同步（WebDAV）
-          </h3>
-          <button
-            type="button"
-            className="me-collapse-btn"
-            aria-expanded={davExpanded}
-            onClick={() => setDavExpanded((v) => !v)}
-          >
-            {davExpanded ? '收起配置' : davConfigured ? '编辑配置' : '配置服务'}
-          </button>
-        </div>
+      {/* 弹层 3：每日提醒 */}
+      {activeSheet === 'reminder' && (
+        <Sheet title="每日提醒" onClose={() => setActiveSheet(null)}>
+          <ReminderSettingsPanel initialConfig={reminderCfg} onConfigChange={setReminderCfg} />
+        </Sheet>
+      )}
 
-        <p className="p">
-          直连你自己的坚果云、Nextcloud 或家庭 NAS，无需中间服务器，随时上传备份或跨设备拉取合并。
-        </p>
+      {/* 弹层 4：备份与存储 */}
+      {activeSheet === 'backup' && (
+        <Sheet title="备份与存储" onClose={() => setActiveSheet(null)}>
+          <div className="me-sheet-body">
+            <p className="me-sheet-desc">
+              手账只保存在这台设备上。换手机或清理浏览器数据前，记得导出一份 ZIP 备份。
+            </p>
 
-        <div className="me-backup-meta">
-          <span>
-            状态：<strong>{davConfigured ? '已配置' : '未配置'}</strong>
-          </span>
-          {davCfg.lastSyncAt && (
-            <span>
-              上次同步：<strong>{formatLastBackupTime(davCfg.lastSyncAt)}</strong>
-            </span>
-          )}
-          {remoteMeta?.exists && remoteMeta.size !== undefined && (
-            <span>
-              云端文件：<strong>{formatStorageMb(remoteMeta.size)}</strong>
-            </span>
-          )}
-        </div>
+            {storageInfo && (
+              <div className="me-storage-box">
+                <div className="me-storage-row">
+                  <span>本机已用空间</span>
+                  <strong>
+                    {formatStorageMb(storageInfo.usage)} / {formatStorageMb(storageInfo.quota)}
+                  </strong>
+                </div>
+                <div
+                  className="me-storage-bar"
+                  role="progressbar"
+                  aria-label="本机存储占用"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={Math.round(storagePercent)}
+                >
+                  <div
+                    className={`me-storage-fill${storagePercent >= 80 ? ' warn' : ''}`}
+                    style={{ width: `${storageInfo.usage > 0 ? Math.max(2, storagePercent) : 0}%` }}
+                  />
+                </div>
+              </div>
+            )}
 
-        {davExpanded && (
-          <div className="me-webdav-form">
-            <div className="me-field">
-              <label htmlFor="dav-url">WebDAV 目录地址</label>
-              <input
-                id="dav-url"
-                type="url"
-                className="me-input"
-                placeholder="https://dav.jianguoyun.com/dav/Pickday/"
-                value={davCfg.url}
-                onChange={(e) => updateDavField('url', e.target.value)}
-                autoComplete="off"
-                spellCheck={false}
-              />
-              <p className="me-field-hint">
-                坚果云示例：https://dav.jianguoyun.com/dav/Pickday/（需在安全选项生成「应用密码」）
+            <div className="me-backup-meta">
+              <span>
+                上次备份：<strong>{formatLastBackupTime(lastBackupAt)}</strong>
+              </span>
+              {needsBackupReminder && <span className="me-remind-pill">{backupReminderText}</span>}
+            </div>
+
+            <div className="me-sheet-actions">
+              <button type="button" className="btn primary" disabled={busy} onClick={doExport}>
+                <Icon name="download" size={16} />
+                导出备份 (.zip)
+              </button>
+              <button type="button" className="btn" disabled={busy} onClick={() => fileRef.current?.click()}>
+                <Icon name="upload" size={16} />
+                从备份恢复
+              </button>
+            </div>
+
+            <div className="me-gc-box">
+              <div className="me-gc-copy">
+                {!gcScan ? (
+                  <span>可扫描删除手账或贴纸后残留的孤儿图片与旧缩略图。</span>
+                ) : totalOrphans === 0 ? (
+                  <span>
+                    <strong>本机缓存很干净</strong>，未发现冗余图片或旧缩略图。
+                  </span>
+                ) : (
+                  <span>
+                    发现 <strong>{gcScan.orphanImageIds.length}</strong> 张孤儿图片
+                    {gcScan.orphanThumbDates.length > 0 ? (
+                      <>
+                        、<strong>{gcScan.orphanThumbDates.length}</strong> 张旧缩略图
+                      </>
+                    ) : null}
+                    ，可释放 <strong>{formatStorageMb(gcScan.totalBytes)}</strong>
+                  </span>
+                )}
+              </div>
+              <div className="me-gc-actions">
+                <button
+                  type="button"
+                  className="btn small"
+                  disabled={gcScanning || gcCleaning}
+                  onClick={doScanOrphans}
+                >
+                  {gcScanning ? '扫描中…' : gcScan ? '重新扫描' : '扫描冗余缓存'}
+                </button>
+                {totalOrphans > 0 && (
+                  <button
+                    type="button"
+                    className="btn small danger"
+                    disabled={gcScanning || gcCleaning}
+                    onClick={doCleanOrphans}
+                  >
+                    <Icon name="trash" size={14} />
+                    {gcCleaning ? '清理中…' : '一键清理'}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </Sheet>
+      )}
+
+      {/* 弹层 5：云端同步 (WebDAV) */}
+      {activeSheet === 'webdav' && (
+        <Sheet title="云端同步（WebDAV）" onClose={() => setActiveSheet(null)}>
+          <div className="me-sheet-body">
+            <p className="me-sheet-desc">
+              直连你自己的坚果云、Nextcloud 或家庭 NAS，无需中间服务器，随时上传备份或跨设备拉取合并。
+            </p>
+
+            <div className="me-backup-meta">
+              <span>
+                状态：<strong>{davConfigured ? '已配置' : '未配置'}</strong>
+              </span>
+              {davCfg.lastSyncAt && (
+                <span>
+                  上次同步：<strong>{formatLastBackupTime(davCfg.lastSyncAt)}</strong>
+                </span>
+              )}
+              {remoteMeta?.exists && remoteMeta.size !== undefined && (
+                <span>
+                  云端：<strong>{formatStorageMb(remoteMeta.size)}</strong>
+                </span>
+              )}
+              <button
+                type="button"
+                className="me-collapse-btn"
+                aria-expanded={davExpanded}
+                onClick={() => setDavExpanded((v) => !v)}
+              >
+                {davExpanded ? '收起配置' : davConfigured ? '编辑配置' : '配置服务'}
+              </button>
+            </div>
+
+            {davExpanded && (
+              <div className="me-webdav-form">
+                <div className="me-field">
+                  <label htmlFor="dav-url">WebDAV 目录地址</label>
+                  <input
+                    id="dav-url"
+                    type="url"
+                    className="me-input"
+                    placeholder="https://dav.jianguoyun.com/dav/Pickday/"
+                    value={davCfg.url}
+                    onChange={(e) => updateDavField('url', e.target.value)}
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                  <p className="me-field-hint">
+                    坚果云示例：https://dav.jianguoyun.com/dav/Pickday/（需在安全选项生成「应用密码」）
+                  </p>
+                </div>
+
+                <div className="me-field">
+                  <label htmlFor="dav-user">用户名 / 邮箱</label>
+                  <input
+                    id="dav-user"
+                    type="text"
+                    className="me-input"
+                    placeholder="your@email.com"
+                    value={davCfg.username}
+                    onChange={(e) => updateDavField('username', e.target.value)}
+                    autoComplete="username"
+                  />
+                </div>
+
+                <div className="me-field">
+                  <label htmlFor="dav-pwd">应用密码</label>
+                  <div className="me-input-wrap">
+                    <input
+                      id="dav-pwd"
+                      type={davShowPwd ? 'text' : 'password'}
+                      className="me-input has-toggle"
+                      placeholder="请输入 WebDAV 应用密码"
+                      value={davCfg.password}
+                      onChange={(e) => updateDavField('password', e.target.value)}
+                      autoComplete="current-password"
+                    />
+                    <button
+                      type="button"
+                      className="me-input-toggle"
+                      onClick={() => setDavShowPwd((v) => !v)}
+                    >
+                      {davShowPwd ? '隐藏' : '显示'}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="me-field">
+                  <label htmlFor="dav-path">远端备份文件名</label>
+                  <input
+                    id="dav-path"
+                    type="text"
+                    className="me-input"
+                    placeholder={DEFAULT_WEBDAV_PATH}
+                    value={davCfg.path}
+                    onChange={(e) => updateDavField('path', e.target.value)}
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                </div>
+
+                <div className="row">
+                  <button
+                    type="button"
+                    className="btn small"
+                    style={{ marginLeft: 0 }}
+                    disabled={davBusy !== null || !davCfg.url.trim()}
+                    onClick={doTestWebDav}
+                  >
+                    {davBusy === 'test' ? '测试中…' : '测试连接'}
+                  </button>
+                  {davConfigured && (
+                    <button
+                      type="button"
+                      className="btn small danger"
+                      style={{ marginLeft: 0 }}
+                      disabled={davBusy !== null}
+                      onClick={doClearWebDav}
+                    >
+                      清除配置
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            <div className="me-sheet-actions">
+              <button
+                type="button"
+                className="btn primary"
+                disabled={davBusy !== null || !davConfigured}
+                onClick={doUploadWebDav}
+              >
+                <Icon name="upload" size={16} />
+                {davBusy === 'upload' ? '正在上传…' : '上传同步'}
+              </button>
+              <button
+                type="button"
+                className="btn"
+                disabled={davBusy !== null || !davConfigured}
+                onClick={doDownloadWebDav}
+              >
+                <Icon name="download" size={16} />
+                {davBusy === 'download' ? '正在拉取…' : '拉取恢复'}
+              </button>
+            </div>
+
+            {davNotice && (
+              <div className={`me-status-banner ${davNotice.ok ? 'ok' : 'err'}`} role="status">
+                {davNotice.text}
+              </div>
+            )}
+          </div>
+        </Sheet>
+      )}
+
+      {/* 弹层 6：安装到桌面 */}
+      {activeSheet === 'install' && (
+        <Sheet title="安装到桌面" onClose={() => setActiveSheet(null)}>
+          <div className="me-sheet-body">
+            {isStandalone() ? (
+              <p className="me-sheet-desc inline-status">
+                <Icon name="check-circle" size={16} />
+                <span>已经安装好啦，现在就是以 App 的方式在运行。</span>
+              </p>
+            ) : isIOS ? (
+              <ol className="steps">
+                <li>
+                  用 <b>Safari</b> 打开本页面
+                </li>
+                <li>
+                  点底部工具栏的 <b>分享</b> 按钮（方框加向上箭头）
+                </li>
+                <li>
+                  选择 <b>添加到主屏幕</b>
+                </li>
+                <li>从主屏幕图标打开，全屏使用、离线可用</li>
+              </ol>
+            ) : canPromptInstall() ? (
+              <>
+                <p className="me-sheet-desc">安装后可以从桌面直接打开，全屏体验、离线也能用。</p>
+                <button
+                  type="button"
+                  className="btn primary"
+                  style={{ width: '100%' }}
+                  onClick={() => {
+                    void promptInstall()
+                    setActiveSheet(null)
+                  }}
+                >
+                  <Icon name="smartphone" size={16} />
+                  立即安装到桌面
+                </button>
+              </>
+            ) : (
+              <p className="me-sheet-desc">
+                在浏览器菜单里选择 <b>安装应用</b> 或 <b>添加到主屏幕</b>。iPhone / iPad 请用 Safari 打开后，点分享 →
+                添加到主屏幕。
+              </p>
+            )}
+          </div>
+        </Sheet>
+      )}
+
+      {/* 弹层 8：关于拾光 */}
+      {activeSheet === 'about' && (
+        <Sheet title="关于拾光" onClose={() => setActiveSheet(null)}>
+          <div className="me-sheet-body">
+            <div className="me-about-hero">
+              <AppLogo size={52} variant="badge" className="brand-card-logo" />
+              <div className="brand-card-body">
+                <div className="brand-card-top">
+                  <strong>拾光</strong>
+                  <span className="ver-pill">v{APP_VERSION}</span>
+                </div>
+                <p>拍照抠图做贴纸 · 自动配评语的日常手账</p>
+              </div>
+            </div>
+
+            <div className="me-about-box">
+              <div className="me-about-box-title">
+                <Icon name="shield" size={15} />
+                <span>纯本地与隐私</span>
+              </div>
+              <p>
+                抠图和识别用的是装在本机的小模型，照片不会上传到任何服务器；所有手账、贴纸都只存在你的设备里（仅在你主动触发
+                WebDAV 同步时上传到你配置的私人网盘）。
               </p>
             </div>
 
-            <div className="me-field">
-              <label htmlFor="dav-user">用户名 / 邮箱</label>
-              <input
-                id="dav-user"
-                type="text"
-                className="me-input"
-                placeholder="your@email.com"
-                value={davCfg.username}
-                onChange={(e) => updateDavField('username', e.target.value)}
-                autoComplete="username"
-              />
-            </div>
+            {lockCfg.enabled && (
+              <p className="hint" style={{ marginTop: 0 }}>
+                隐私锁已开启（{lockCfg.pinLength === 6 ? '6 位' : '4 位'}密码 · {formatAutoLockLabel(lockCfg.autoLockMinutes)}）
+              </p>
+            )}
 
-            <div className="me-field">
-              <label htmlFor="dav-pwd">应用密码</label>
-              <div className="me-input-wrap">
-                <input
-                  id="dav-pwd"
-                  type={davShowPwd ? 'text' : 'password'}
-                  className="me-input has-toggle"
-                  placeholder="请输入 WebDAV 应用密码"
-                  value={davCfg.password}
-                  onChange={(e) => updateDavField('password', e.target.value)}
-                  autoComplete="current-password"
-                />
-                <button
-                  type="button"
-                  className="me-input-toggle"
-                  onClick={() => setDavShowPwd((v) => !v)}
-                >
-                  {davShowPwd ? '隐藏' : '显示'}
-                </button>
-              </div>
-            </div>
+            {!isNative && isStandalone() && (
+              <p className="me-sheet-desc inline-status">
+                <Icon name="check-circle" size={16} />
+                <span>当前正以独立应用模式离线运行</span>
+              </p>
+            )}
 
-            <div className="me-field">
-              <label htmlFor="dav-path">远端备份文件名</label>
-              <input
-                id="dav-path"
-                type="text"
-                className="me-input"
-                placeholder={DEFAULT_WEBDAV_PATH}
-                value={davCfg.path}
-                onChange={(e) => updateDavField('path', e.target.value)}
-                autoComplete="off"
-                spellCheck={false}
-              />
-            </div>
-
-            <div className="row">
-              <button
-                type="button"
-                className="btn small"
-                style={{ marginLeft: 0 }}
-                disabled={davBusy !== null || !davCfg.url.trim()}
-                onClick={doTestWebDav}
-              >
-                {davBusy === 'test' ? '测试中…' : '测试连接'}
-              </button>
-              {davConfigured && (
-                <button
-                  type="button"
-                  className="btn small danger"
-                  style={{ marginLeft: 0 }}
-                  disabled={davBusy !== null}
-                  onClick={doClearWebDav}
-                >
-                  清除配置
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-
-        <div className="row">
-          <button
-            type="button"
-            className="btn primary"
-            disabled={davBusy !== null || !davConfigured}
-            onClick={doUploadWebDav}
-          >
-            <Icon name="upload" size={16} />
-            {davBusy === 'upload' ? '正在上传…' : '上传同步到云端'}
-          </button>
-          <button
-            type="button"
-            className="btn"
-            disabled={davBusy !== null || !davConfigured}
-            onClick={doDownloadWebDav}
-          >
-            <Icon name="download" size={16} />
-            {davBusy === 'download' ? '正在拉取…' : '从云端拉取恢复'}
-          </button>
-        </div>
-
-        {davNotice && (
-          <div className={`me-status-banner ${davNotice.ok ? 'ok' : 'err'}`} role="status">
-            {davNotice.text}
-          </div>
-        )}
-      </section>
-
-      <section className="card">
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 6 }}>
-          <h3 style={{ margin: 0 }}>
-            <Icon name="scissors" size={16} />
-            抠图引擎
-          </h3>
-          <span className="ver-pill">
-            {switching ? '切换中…' : activeMode === 'hd' ? '高清精细 · IS-Net' : '标准极速 · TRACER'}
-          </span>
-        </div>
-
-        <p className="p">
-          {hdState.available
-            ? '两套端侧模型均在本机离线运行。拍复杂背景、毛发或杯柄镂空时，推荐开启高清精细模式。'
-            : '内置标准极速模型（14 MB）。可按需下载高清精细模型（IS-Net，约 42 MB），一次缓存、永久离线，显著减少发丝与细边毛刺。'}
-        </p>
-
-        {isNative && (
-          <p className="hint" style={{ marginTop: 0, marginBottom: 10 }}>
-            Android 端会优先尝试系统原生主体分割；离线或无 Google 服务设备自动使用下方本机模型。
-          </p>
-        )}
-
-        {downloading && progress ? (
-          <div
-            style={{
-              padding: '10px 12px',
-              borderRadius: 12,
-              background: '#fbf3e8',
-              border: '1px solid var(--line)',
-              marginBottom: 10,
-            }}
-          >
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                fontSize: 13,
-                marginBottom: 6,
-                color: 'var(--ink)',
-              }}
-            >
-              <span>正在下载高清模型（{progress.sourceLabel}）</span>
-              <strong style={{ fontVariantNumeric: 'tabular-nums', color: '#b86441' }}>{progress.percent}%</strong>
-            </div>
-            <div
-              style={{
-                height: 8,
-                borderRadius: 999,
-                background: '#eadfce',
-                overflow: 'hidden',
-              }}
-            >
-              <div
-                style={{
-                  width: `${Math.max(3, progress.percent)}%`,
-                  height: '100%',
-                  borderRadius: 999,
-                  background: 'var(--accent)',
-                  transition: 'width 0.16s ease-out',
-                }}
-              />
-            </div>
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                marginTop: 8,
-                fontSize: 12,
-                color: 'var(--sub)',
-              }}
-            >
-              <span style={{ fontVariantNumeric: 'tabular-nums' }}>
-                {formatModelBytes(progress.loaded)} / {formatModelBytes(progress.total)}
-              </span>
-              <button className="btn small" style={{ marginLeft: 0 }} onClick={doCancelDownload}>
-                取消下载
-              </button>
-            </div>
-          </div>
-        ) : hdState.available ? (
-          <>
-            <div
-              role="radiogroup"
-              aria-label="选择抠图引擎"
-              style={{
-                display: 'grid',
-                gridTemplateColumns: '1fr 1fr',
-                gap: 8,
-                marginBottom: 10,
-              }}
-            >
-              <button
-                type="button"
-                role="radio"
-                aria-checked={activeMode === 'standard'}
-                disabled={switching}
-                onClick={() => doSwitchMode('standard')}
-                style={{
-                  textAlign: 'left',
-                  padding: '10px 12px',
-                  borderRadius: 12,
-                  border: activeMode === 'standard' ? '1.5px solid var(--accent)' : '1.5px solid var(--line)',
-                  background: activeMode === 'standard' ? 'rgba(229, 143, 107, 0.10)' : '#fff',
-                }}
-              >
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    fontWeight: 600,
-                    fontSize: 14,
-                  }}
-                >
-                  <span>标准极速</span>
-                  {activeMode === 'standard' && <Icon name="check-circle" size={15} />}
-                </div>
-                <div style={{ fontSize: 12, color: 'var(--sub)', marginTop: 2 }}>TRACER-TE3 · 更快省电</div>
-              </button>
-
-              <button
-                type="button"
-                role="radio"
-                aria-checked={activeMode === 'hd'}
-                disabled={switching}
-                onClick={() => doSwitchMode('hd')}
-                style={{
-                  textAlign: 'left',
-                  padding: '10px 12px',
-                  borderRadius: 12,
-                  border: activeMode === 'hd' ? '1.5px solid var(--accent)' : '1.5px solid var(--line)',
-                  background: activeMode === 'hd' ? 'rgba(229, 143, 107, 0.10)' : '#fff',
-                }}
-              >
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    fontWeight: 600,
-                    fontSize: 14,
-                  }}
-                >
-                  <span>高清精细</span>
-                  {activeMode === 'hd' && <Icon name="check-circle" size={15} />}
-                </div>
-                <div style={{ fontSize: 12, color: 'var(--sub)', marginTop: 2 }}>
-                  IS-Net · {formatModelBytes(hdState.bytes || HD_MODEL_EXPECTED_BYTES)}
-                </div>
-              </button>
-            </div>
-
-            {hdState.source !== 'bundled' && (
-              <div className="row" style={{ alignItems: 'center', justifyContent: 'space-between' }}>
-                <span className="hint" style={{ margin: 0 }}>
-                  已离线缓存（{formatModelBytes(hdState.bytes || HD_MODEL_EXPECTED_BYTES)}）
-                </span>
-                <button className="btn small danger" style={{ marginLeft: 0 }} disabled={switching} onClick={doDeleteHd}>
-                  <Icon name="trash" size={14} />
-                  清理高清缓存
-                </button>
+            {isNative && (
+              <div className="me-widget-tip">
+                <strong>桌面小组件：</strong>
+                长按手机桌面空白处 → 添加小组件 → 选择「拾光」，即可在桌面查看今日记录与连续天数。
               </div>
             )}
-          </>
-        ) : (
-          <div className="row">
-            <button className="btn primary" disabled={downloading || switching} onClick={doDownloadHd}>
-              <Icon name="download" size={16} />
-              下载高清模型（约 {formatModelBytes(HD_MODEL_EXPECTED_BYTES)}）
-            </button>
           </div>
-        )}
-
-        {hdError && (
-          <p className="hint" style={{ color: '#c45343', marginTop: 8 }}>
-            {hdError}
-          </p>
-        )}
-      </section>
-
-      <section className="card">
-        <div className="me-card-head">
-          <h3>
-            <Icon name="text" size={16} />
-            手写字体包（霞鹜文楷）
-          </h3>
-          <span className="ver-pill">
-            {fontDownloading
-              ? '下载中…'
-              : fontState.cached
-                ? fontState.enabled
-                  ? '已启用 · 离线'
-                  : '已暂停'
-                : '未下载'}
-          </span>
-        </div>
-
-        <p className="p">
-          {fontState.cached
-            ? '手写字体已缓存在本机，离线也可用于手账文字标签与导出卡片，可随时开启或暂停。'
-            : '可选按需下载开源手写体「霞鹜文楷屏幕版」（常用字子集约 2.1 MB），一次缓存、永久离线，让手账标签更有手写温度。'}
-        </p>
-
-        {fontDownloading && fontProgress ? (
-          <div className="me-progress-box">
-            <div className="me-progress-top">
-              <span>正在下载手写字体包（{fontProgress.sourceLabel}）</span>
-              <strong>{fontProgress.percent}%</strong>
-            </div>
-            <div className="me-progress-track">
-              <div className="me-progress-fill" style={{ width: `${Math.max(3, fontProgress.percent)}%` }} />
-            </div>
-            <div className="me-progress-foot">
-              <span>
-                {formatFontBytes(fontProgress.loaded)} / {formatFontBytes(fontProgress.total)}
-              </span>
-              <button type="button" className="btn small" onClick={doCancelFontDownload}>
-                取消下载
-              </button>
-            </div>
-          </div>
-        ) : fontState.cached ? (
-          <>
-            <div className={`me-font-switch-row${fontState.enabled ? ' active' : ''}`}>
-              <div className="me-font-switch-copy">
-                <div className="me-font-switch-title">{fontState.enabled ? '已启用手写字体' : '已暂停手写字体'}</div>
-                <div className="me-font-switch-sub">LXGW WenKai Screen · 立即生效无需重启</div>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={fontState.enabled}
-                aria-label="切换霞鹜文楷手写字体"
-                className="me-switch"
-                disabled={fontBusy}
-                onClick={doToggleFont}
-              />
-            </div>
-
-            {fontState.enabled && <div className="me-font-preview">慢慢记，把今天的微光折进手账纸里。</div>}
-
-            <div className="me-cache-foot">
-              <span className="hint">已离线缓存（{formatFontBytes(fontState.bytes || FONT_EXPECTED_BYTES)}）</span>
-              <button type="button" className="btn small danger" disabled={fontBusy} onClick={doDeleteFont}>
-                <Icon name="trash" size={14} />
-                清理字体缓存
-              </button>
-            </div>
-          </>
-        ) : (
-          <div className="row">
-            <button
-              type="button"
-              className="btn primary"
-              disabled={fontDownloading || fontBusy}
-              onClick={doDownloadFont}
-            >
-              <Icon name="download" size={16} />
-              下载手写字体包（约 {formatFontBytes(FONT_EXPECTED_BYTES)}）
-            </button>
-          </div>
-        )}
-
-        {fontError && <p className="hint me-error-hint">{fontError}</p>}
-      </section>
-
-      {!isNative && (
-        <section className="card">
-          <h3>
-            <Icon name="smartphone" size={16} />
-            安装到手机
-          </h3>
-          {isStandalone() ? (
-            <p className="p inline-status">
-              <Icon name="check-circle" size={16} />
-              <span>已经安装好啦，现在就是以 App 的方式在运行</span>
-            </p>
-          ) : isIOS ? (
-            <ol className="steps">
-              <li>
-                用 <b>Safari</b> 打开本页面
-              </li>
-              <li>
-                点底部工具栏的 <b>分享</b> 按钮（方框加向上箭头）
-              </li>
-              <li>
-                选择 <b>添加到主屏幕</b>
-              </li>
-              <li>从主屏幕图标打开，全屏使用、离线可用</li>
-            </ol>
-          ) : canPromptInstall() ? (
-            <>
-              <p className="p">安装后可以从桌面直接打开，离线也能用。</p>
-              <button className="btn primary" onClick={() => promptInstall()}>
-                安装到桌面
-              </button>
-            </>
-          ) : (
-            <p className="p">
-              在浏览器菜单里选择 <b>安装应用</b> 或 <b>添加到主屏幕</b>。iPhone / iPad 请用 Safari 打开后，点分享 →
-              添加到主屏幕。
-            </p>
-          )}
-        </section>
+        </Sheet>
       )}
-
-      <section className="card">
-        <h3>
-          <Icon name="shield" size={16} />
-          关于隐私
-        </h3>
-        <p className="p">
-          抠图和识别用的是装在本机的小模型，照片不会上传到任何服务器；所有手账、贴纸都只存在你的设备里（仅在你主动触发 WebDAV 同步时上传到你配置的私人网盘）。
-        </p>
-      </section>
-
-      <section className="card brand-card">
-        <AppLogo size={48} variant="badge" className="brand-card-logo" />
-        <div className="brand-card-body">
-          <div className="brand-card-top">
-            <strong>拾光</strong>
-            <span className="ver-pill">v{APP_VERSION}</span>
-          </div>
-          <p>拍照抠图做贴纸 · 自动配评语的日常手账</p>
-        </div>
-      </section>
 
       {pendingImport && (
         <BackupImportSheet

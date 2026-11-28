@@ -1,8 +1,9 @@
 // 3:4「拾光单卡」高清 PNG 卡片绘制（1080×1440），视觉与 Viewer 便签主题保持一致
 import { moodSvgDataUrl, weatherSvgDataUrl } from '../ui/icons'
 import { cnDate, pad2, weekday } from './dates'
+import { waitForCachedFont } from './font-cache'
 import { imageElement } from './images'
-import { TIP_FONT } from './tipstyle'
+import { getJournalFont } from './tipstyle'
 import type { MoodKey, WeatherKey } from './types'
 
 export type ViewerPaper = 'grid' | 'line' | 'pink' | 'kraft' | 'mint'
@@ -337,10 +338,10 @@ function drawUpperSpecimen(
   ctx.save()
   ctx.textBaseline = 'middle'
 
-  ctx.font = `500 24px ${TIP_FONT}`
+  ctx.font = `500 24px ${getJournalFont()}`
   const timePillW = timeText ? Math.ceil(ctx.measureText(timeText).width) + 46 : 0
 
-  ctx.font = `700 27px ${TIP_FONT}`
+  ctx.font = `700 27px ${getJournalFont()}`
   const maxNameTextW = maxRowW - (timePillW ? timePillW + pillGap : 0) - 72
   const safeName = truncateText(ctx, itemName.trim() || '日常小物', Math.max(120, maxNameTextW))
   const namePillW = Math.ceil(ctx.measureText(safeName).width) + 70
@@ -364,7 +365,7 @@ function drawUpperSpecimen(
   ctx.stroke()
 
   drawSparkle(ctx, curX + 26, pillY + pillH / 2, 7.5, '#e58f6b', 0.85)
-  ctx.font = `700 27px ${TIP_FONT}`
+  ctx.font = `700 27px ${getJournalFont()}`
   ctx.fillStyle = '#4a382c'
   ctx.textAlign = 'left'
   ctx.fillText(safeName, curX + 44, pillY + pillH / 2 + 1)
@@ -386,7 +387,7 @@ function drawUpperSpecimen(
     ctx.lineWidth = 2
     ctx.stroke()
 
-    ctx.font = `500 24px ${TIP_FONT}`
+    ctx.font = `500 24px ${getJournalFont()}`
     ctx.fillStyle = '#7d6756'
     ctx.textAlign = 'center'
     ctx.fillText(timeText, curX + timePillW / 2, pillY + pillH / 2 + 1)
@@ -634,9 +635,10 @@ function fitQuoteLines(
   else if (charCount > 40) startSize = 36
   else if (charCount > 22) startSize = 40
 
+  const font = getJournalFont()
   const minSize = 24
   for (let size = startSize; size >= minSize; size -= 2) {
-    ctx.font = `600 ${size}px ${TIP_FONT}`
+    ctx.font = `600 ${size}px ${font}`
     const lineHeight = Math.round(size * 1.62)
     const lines = wrapQuoteText(ctx, text, maxWidth)
     if (lines.length * lineHeight <= maxHeight) {
@@ -645,7 +647,7 @@ function fitQuoteLines(
   }
 
   // 极端超长文本在最小字号下安全截断并补省略号
-  ctx.font = `600 ${minSize}px ${TIP_FONT}`
+  ctx.font = `600 ${minSize}px ${font}`
   const lineHeight = Math.round(minSize * 1.58)
   const maxLines = Math.max(1, Math.floor(maxHeight / lineHeight))
   const allLines = wrapQuoteText(ctx, text, maxWidth)
@@ -741,7 +743,7 @@ function drawNoteCard(
   ctx.textBaseline = 'middle'
   ctx.fillText('TIPS', badgeX + badgeW / 2, headMidY + 1)
 
-  ctx.font = `700 25px ${TIP_FONT}`
+  ctx.font = `700 25px ${getJournalFont()}`
   ctx.textAlign = 'left'
   ctx.fillText('·  今日拾光注脚', badgeX + badgeW + 14, headMidY + 1)
   ctx.restore()
@@ -752,10 +754,11 @@ function drawNoteCard(
   const iconCount = (weatherImg ? 1 : 0) + (moodImg ? 1 : 0)
 
   if (dateText || iconCount > 0) {
+    const font = getJournalFont()
     ctx.save()
-    ctx.font = `700 24px ${TIP_FONT}`
+    ctx.font = `700 24px ${font}`
     const dateW = dateText ? ctx.measureText(dateText).width : 0
-    ctx.font = `600 18px ${TIP_FONT}`
+    ctx.font = `600 18px ${font}`
     const weekW = weekText ? ctx.measureText(weekText).width : 0
     const textColW = Math.max(dateW, weekW)
 
@@ -786,11 +789,11 @@ function drawNoteCard(
       ctx.fillStyle = theme.stamp
       ctx.textAlign = 'right'
       ctx.textBaseline = 'middle'
-      ctx.font = `700 24px ${TIP_FONT}`
+      ctx.font = `700 24px ${font}`
       ctx.fillText(dateText, cursorX + textColW, weekText ? -10 : 1)
       if (weekText) {
         ctx.globalAlpha = 0.82
-        ctx.font = `600 18px ${TIP_FONT}`
+        ctx.font = `600 18px ${font}`
         ctx.fillText(weekText, cursorX + textColW, 15)
         ctx.globalAlpha = 1
       }
@@ -833,8 +836,9 @@ function drawNoteCard(
   const { lines, fontSize, lineHeight } = fitQuoteLines(ctx, displayComment, quoteMaxW, quoteAreaH)
 
   // 开引号 “
+  const quoteFont = getJournalFont()
   ctx.save()
-  ctx.font = `700 92px ${TIP_FONT}`
+  ctx.font = `700 92px ${quoteFont}`
   ctx.fillStyle = theme.accent
   ctx.globalAlpha = 0.28
   ctx.textAlign = 'left'
@@ -852,7 +856,7 @@ function drawNoteCard(
   const startY = quoteAreaTop + (quoteAreaH - blockH) / 2 + lineHeight / 2
 
   ctx.save()
-  ctx.font = `600 ${fontSize}px ${TIP_FONT}`
+  ctx.font = `600 ${fontSize}px ${quoteFont}`
   ctx.fillStyle = isPlaceholder ? theme.sub : theme.ink
   if (isPlaceholder) ctx.globalAlpha = 0.78
   ctx.textAlign = 'center'
@@ -904,7 +908,7 @@ function drawNoteCard(
 function drawFooter(ctx: CanvasRenderingContext2D) {
   const y = CARD_H - 64
   ctx.save()
-  ctx.font = `600 22px ${TIP_FONT}`
+  ctx.font = `600 22px ${getJournalFont()}`
   ctx.fillStyle = 'rgba(125, 103, 86, 0.72)'
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
@@ -924,16 +928,11 @@ function drawFooter(ctx: CanvasRenderingContext2D) {
 export async function renderStickerCard(opts: StickerCardOptions): Promise<HTMLCanvasElement> {
   const theme = PAPER_THEMES[opts.paper] ?? PAPER_THEMES.grid
 
-  const fontsReady =
-    typeof document !== 'undefined' && document.fonts?.ready
-      ? Promise.race([document.fonts.ready.catch(() => undefined), new Promise((r) => setTimeout(r, 800))])
-      : Promise.resolve()
-
   const [stickerImg, weatherImg, moodImg] = await Promise.all([
     imageElement(opts.imgId),
     opts.weather ? loadSvgImage(weatherSvgDataUrl(opts.weather)) : Promise.resolve(null),
     opts.mood ? loadSvgImage(moodSvgDataUrl(opts.mood)) : Promise.resolve(null),
-    fontsReady,
+    waitForCachedFont(800),
   ])
 
   const canvas = document.createElement('canvas')

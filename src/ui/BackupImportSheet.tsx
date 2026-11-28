@@ -132,24 +132,71 @@ export function BackupImportSheet({
           })}
         </div>
 
-        <label className="bi-snapshot-row">
-          <input
-            type="checkbox"
-            checked={exportBefore}
-            disabled={busy}
-            onChange={(e) => setExportBefore(e.target.checked)}
-          />
-          <div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={exportBefore}
+          disabled={busy}
+          className="bi-snapshot-row"
+          style={{
+            width: '100%',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            textAlign: 'left',
+            borderColor: exportBefore ? 'rgba(229, 143, 107, 0.45)' : undefined,
+            background: exportBefore ? 'linear-gradient(145deg, #fffdf8 0%, #fff4e4 100%)' : undefined,
+          }}
+          onClick={() => setExportBefore((v) => !v)}
+        >
+          <div style={{ minWidth: 0, flex: 1 }}>
             <div className="bi-snapshot-title">恢复前先导出当前快照</div>
             <div className="bi-snapshot-desc">避免误覆盖重要页面，先将本机现有手账存成一份 ZIP</div>
           </div>
-        </label>
+          <span
+            aria-hidden="true"
+            style={{
+              flex: 'none',
+              width: 40,
+              height: 23,
+              borderRadius: 12,
+              padding: 2.5,
+              display: 'inline-flex',
+              alignItems: 'center',
+              background: exportBefore ? 'var(--accent)' : '#e1d2be',
+              transition: 'background-color 0.22s ease',
+            }}
+          >
+            <i
+              style={{
+                width: 18,
+                height: 18,
+                borderRadius: '50%',
+                background: '#fffdf9',
+                boxShadow: '0 1px 3px rgba(60, 38, 20, 0.22)',
+                transform: exportBefore ? 'translateX(17px)' : 'translateX(0)',
+                transition: 'transform 0.22s var(--spring)',
+              }}
+            />
+          </span>
+        </button>
 
         <div className="bi-actions">
-          <button type="button" className="btn" disabled={busy} onClick={onClose}>
+          <button
+            type="button"
+            className="btn"
+            style={{ flex: '0 0 auto', padding: '0 18px' }}
+            disabled={busy}
+            onClick={onClose}
+          >
             取消
           </button>
-          <button type="button" className="btn primary" disabled={busy} onClick={handleConfirm}>
+          <button
+            type="button"
+            className="btn primary"
+            style={{ flex: '1 1 auto', minWidth: 0, padding: '0 14px' }}
+            disabled={busy}
+            onClick={handleConfirm}
+          >
             <Icon name="upload" size={16} />
             {busy ? stepLabel || '恢复中…' : exportBefore ? '导出快照并恢复' : '确认恢复'}
           </button>

@@ -1,8 +1,19 @@
 // tips 标签的外观规格。DOM 编辑视图和 canvas 导出共用这一份，保证导出的图和屏幕上一致。
+import { isFontEnabled } from './font-cache'
 import type { PaperKind, TipStyle } from './types'
 
-export const TIP_FONT =
-  '"LXGW WenKai Screen","LXGW WenKai","Kaiti SC","STKaiti","KaiTi","Yuanti SC","PingFang SC","HarmonyOS Sans SC","MiSans","Noto Sans SC",system-ui,sans-serif'
+export const SYSTEM_FONT =
+  '"PingFang SC","HarmonyOS Sans SC","MiSans","Noto Sans SC",system-ui,-apple-system,sans-serif'
+
+export const TIP_FONT_FALLBACK =
+  '"Kaiti SC","STKaiti","KaiTi","Yuanti SC","PingFang SC","HarmonyOS Sans SC","MiSans","Noto Sans SC",system-ui,sans-serif'
+
+export const TIP_FONT = `"LXGW WenKai Screen","LXGW WenKai",${TIP_FONT_FALLBACK}`
+
+/** 根据手写字体启用状态返回用于 Canvas 导出的字体栈 */
+export function getJournalFont(): string {
+  return isFontEnabled() ? TIP_FONT : TIP_FONT_FALLBACK
+}
 
 export const INK = '#4a382c'
 

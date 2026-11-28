@@ -1,7 +1,7 @@
 // 可选按需下载的离线手写字体包（霞鹜文楷屏幕阅读版 LXGW WenKai Screen，标准常用字子集约 2.1 MB，OFL 开源协议）
 // - 存储优先使用 Cache API（pickday-font-v1），不可用时自动降级到 idb-keyval
-// - 开关状态持久化到 localStorage（pickday:handfont-enabled）
-// - 通过原生 FontFace API 注册为 "LXGW WenKai Screen"，与 tipstyle.ts 中 TIP_FONT 无缝衔接
+// - 开关状态持久化到 localStorage（pickday:handfont-enabled），作用范围持久化到 pickday:handfont-scope（默认 global 全局生效）
+// - 通过原生 FontFace API 注册为 "LXGW WenKai Screen"，并同步 html[data-handfont] / html[data-handfont-scope] 实现全局实时切换
 import { del as idbDel, get as idbGet, set as idbSet } from 'idb-keyval'
 
 export const FONT_FAMILY_NAME = 'LXGW WenKai Screen'
@@ -9,6 +9,7 @@ export const FONT_CACHE_NAME = 'pickday-font-v1'
 export const FONT_CACHE_KEY = 'https://pickday.local/fonts/lxgw-wenkai-screen.woff2'
 export const FONT_IDB_KEY = 'pickday:handfont-woff2-v1'
 export const FONT_ENABLED_KEY = 'pickday:handfont-enabled'
+export const FONT_SCOPE_KEY = 'pickday:handfont-scope'
 export const FONT_EXPECTED_BYTES = 2_160_696
 export const FONT_MIN_BYTES = 400 * 1024
 
@@ -28,11 +29,13 @@ export const FONT_SOURCES: readonly { label: string; url: string }[] = [
 ]
 
 export type FontCacheSource = 'cache' | 'idb' | 'none'
+export type FontScope = 'global' | 'journal'
 
 export interface FontCacheState {
   cached: boolean
   enabled: boolean
   loaded: boolean
+  scope: FontScope
   source: FontCacheSource
   bytes: number
 }
@@ -62,12 +65,50 @@ export function isFontEnabled(): boolean {
   }
 }
 
+export function getFontScope(): FontScope {
+  try {
+    const raw = globalThis.localStorage?.getItem(FONT_SCOPE_KEY)
+    return raw === 'journal' ? 'journal' : 'global'
+  } catch {
+    return 'global'
+  }
+}
+
 function writeFontEnabledFlag(enabled: boolean): void {
   try {
     globalThis.localStorage?.setItem(FONT_ENABLED_KEY, enabled ? '1' : '0')
   } catch {
     /* 隐私模式或存储受限时忽略 */
   }
+}
+
+function writeFontScopeFlag(scope: FontScope): void {
+  try {
+    globalThis.localStorage?.setItem(FONT_SCOPE_KEY, scope)
+  } catch {
+    /* 隐私模式或存储受限时忽略 */
+  }
+}
+
+function syncDocumentFontAttributes(active: boolean, scope: FontScope = getFontScope()): void {
+  try {
+    if (typeof document !== 'undefined' && document.documentElement) {
+      document.documentElement.dataset.handfont = active ? 'on' : 'off'
+      document.documentElement.dataset.handfontScope = scope
+    }
+    if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('pickday:fontchange', { detail: { active, scope } }))
+    }
+  } catch {
+    /* 忽略非浏览器环境异常 */
+  }
+}
+
+/** 切换手写字体生效范围：global（整个应用与手账，默认）或 journal（仅手账内容与导出） */
+export function setFontScope(scope: FontScope): void {
+  const normalized: FontScope = scope === 'journal' ? 'journal' : 'global'
+  writeFontScopeFlag(normalized)
+  syncDocumentFontAttributes(activeFace !== null && isFontEnabled(), normalized)
 }
 
 async function openFontCache(): Promise<Cache | null> {
@@ -155,20 +196,23 @@ async function persistFontBytes(bytes: Uint8Array): Promise<'cache' | 'idb'> {
 }
 
 function unloadFontFace(): void {
-  if (!activeFace) return
-  try {
-    if (typeof document !== 'undefined' && document.fonts) {
-      document.fonts.delete(activeFace)
+  if (activeFace) {
+    try {
+      if (typeof document !== 'undefined' && document.fonts) {
+        document.fonts.delete(activeFace)
+      }
+    } catch {
+      /* 忽略卸载异常 */
     }
-  } catch {
-    /* 忽略卸载异常 */
+    activeFace = null
   }
-  activeFace = null
+  syncDocumentFontAttributes(false)
 }
 
-/** 查询当前离线字体包缓存状态与启用开关 */
+/** 查询当前离线字体包缓存状态、启用开关与生效范围 */
 export async function getFontCacheState(): Promise<FontCacheState> {
   const enabledPref = isFontEnabled()
+  const scope = getFontScope()
 
   const cache = await openFontCache()
   if (cache) {
@@ -181,6 +225,7 @@ export async function getFontCacheState(): Promise<FontCacheState> {
             cached: true,
             enabled: enabledPref,
             loaded: activeFace !== null,
+            scope,
             source: 'cache',
             bytes: headerLen,
           }
@@ -191,6 +236,7 @@ export async function getFontCacheState(): Promise<FontCacheState> {
             cached: true,
             enabled: enabledPref,
             loaded: activeFace !== null,
+            scope,
             source: 'cache',
             bytes: blob.size,
           }
@@ -210,6 +256,7 @@ export async function getFontCacheState(): Promise<FontCacheState> {
         cached: true,
         enabled: enabledPref,
         loaded: activeFace !== null,
+        scope,
         source: 'idb',
         bytes: size,
       }
@@ -222,6 +269,7 @@ export async function getFontCacheState(): Promise<FontCacheState> {
     cached: false,
     enabled: false,
     loaded: false,
+    scope,
     source: 'none',
     bytes: 0,
   }
@@ -233,7 +281,10 @@ export async function initCachedFont(): Promise<boolean> {
     unloadFontFace()
     return false
   }
-  if (activeFace) return true
+  if (activeFace) {
+    syncDocumentFontAttributes(true)
+    return true
+  }
   if (typeof FontFace === 'undefined' || typeof document === 'undefined' || !document.fonts) {
     return false
   }
@@ -242,18 +293,29 @@ export async function initCachedFont(): Promise<boolean> {
   pendingInit = (async () => {
     try {
       const buf = await readCachedFontBytes()
-      if (!buf) return false
-      if (!isFontEnabled()) return false
+      if (!buf) {
+        syncDocumentFontAttributes(false)
+        return false
+      }
+      if (!isFontEnabled()) {
+        syncDocumentFontAttributes(false)
+        return false
+      }
       const face = new FontFace(FONT_FAMILY_NAME, buf, {
         style: 'normal',
         display: 'swap',
       })
       const loaded = await face.load()
-      if (!isFontEnabled()) return false
+      if (!isFontEnabled()) {
+        syncDocumentFontAttributes(false)
+        return false
+      }
       document.fonts.add(loaded)
       activeFace = loaded
+      syncDocumentFontAttributes(true)
       return true
     } catch {
+      syncDocumentFontAttributes(false)
       return false
     } finally {
       pendingInit = null
@@ -261,6 +323,19 @@ export async function initCachedFont(): Promise<boolean> {
   })()
 
   return pendingInit
+}
+
+/** 供 Canvas 导出在绘制文字前等待缓存手写字体就绪（带超时兜底，不阻塞导出） */
+export async function waitForCachedFont(timeoutMs = 800): Promise<void> {
+  const tasks: Promise<unknown>[] = []
+  if (isFontEnabled() && !activeFace) {
+    tasks.push(initCachedFont().catch(() => false))
+  }
+  if (typeof document !== 'undefined' && document.fonts?.ready) {
+    tasks.push(document.fonts.ready.catch(() => undefined))
+  }
+  if (tasks.length === 0) return
+  await Promise.race([Promise.all(tasks), new Promise((r) => setTimeout(r, timeoutMs))])
 }
 
 /** 开启或关闭已缓存的手写字体（立即生效，无需刷新页面） */
