@@ -6,6 +6,13 @@ import { computeSpecForRecord } from './lib/collection-layout'
 import { renderCollectionThumb } from './lib/collection-render'
 import { dateKey } from './lib/dates'
 import { listenWidgetAction, type WidgetDeepLink } from './lib/native-extras'
+import {
+  applyOtaNow,
+  checkAndDownloadOta,
+  dismissOtaBanner,
+  notifyOtaReady,
+  useOtaUpdater,
+} from './lib/ota-updater'
 import { isNative, listenSharedImages, pickPhotos } from './lib/platform'
 import { isLockEnabled, shouldLockOnResume, subscribeLockChange } from './lib/privacy-lock'
 import { whenSaved } from './lib/saver'
@@ -54,6 +61,7 @@ export function App() {
   const [activeCollection, setActiveCollection] = useState<CollectionRecord | null>(null)
   const [picker, setPicker] = useState(false)
   const [locked, setLocked] = useState(() => isLockEnabled())
+  const ota = useOtaUpdater()
 
   const pagesLoadedRef = useRef(false)
   const pagesRef = useRef<Page[]>([])
@@ -151,6 +159,9 @@ export function App() {
           },
           { immediate: true },
         )
+      }
+      if (isNative) {
+        void checkAndDownloadOta({ silent: true })
       }
     }
     const onVisibility = () => {
@@ -309,10 +320,17 @@ export function App() {
     }
   }, [])
 
-  // 空闲时预加载模型，拍第一张照片时就不用等
+  // 空闲时预加载模型，拍第一张照片时就不用等；Android 原生壳确认热更新就绪并静默检查 EdgeOne 增量更新
   useEffect(() => {
+    if (isNative) {
+      void notifyOtaReady()
+    }
     const t = setTimeout(() => warmup(), 1500)
-    return () => clearTimeout(t)
+    const otaTimer = isNative ? setTimeout(() => void checkAndDownloadOta({ silent: true }), 2600) : null
+    return () => {
+      clearTimeout(t)
+      if (otaTimer) clearTimeout(otaTimer)
+    }
   }, [])
 
   const open = useCallback((route: EditorRoute) => {
@@ -771,6 +789,37 @@ export function App() {
             setLocked(false)
           }}
         />
+      )}
+      {ota.supported && !locked && (ota.phase === 'ready' || ota.phase === 'applying') && !ota.bannerDismissed && (
+        <div className="ota-banner" role="status" aria-live="polite">
+          <div className="ota-banner-copy">
+            <div className="ota-banner-title">
+              <span className="ota-banner-dot" aria-hidden="true" />
+              <span>发现新版本 {ota.remoteVersion ? `v${ota.remoteVersion}` : ''}</span>
+            </div>
+            <div className="ota-banner-sub">新资源已在后台就绪，重启不丢手账数据</div>
+          </div>
+          <div className="ota-banner-actions">
+            <button
+              type="button"
+              className="btn primary small ota-banner-btn"
+              disabled={ota.phase === 'applying'}
+              onClick={() => void applyOtaNow()}
+            >
+              {ota.phase === 'applying' ? '重启中…' : '立即重启生效'}
+            </button>
+            {ota.phase !== 'applying' && (
+              <button
+                type="button"
+                className="ota-banner-close"
+                aria-label="稍后更新"
+                onClick={dismissOtaBanner}
+              >
+                <Icon name="close" size={14} />
+              </button>
+            )}
+          </div>
+        </div>
       )}
       <ToastHost />
     </>

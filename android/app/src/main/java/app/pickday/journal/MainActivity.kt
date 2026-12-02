@@ -29,10 +29,15 @@ class MainActivity : BridgeActivity() {
     private var lastHandledWidgetIntent: Intent? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Reconcile OTA active/staged/rollback bundle path BEFORE BridgeActivity loads WebView
+        OtaManager.prepareBoot(this)
         registerPlugin(SubjectCutoutPlugin::class.java)
         registerPlugin(ReminderPlugin::class.java)
         registerPlugin(WidgetSyncPlugin::class.java)
+        registerPlugin(OtaUpdaterPlugin::class.java)
         super.onCreate(savedInstanceState)
+
+        OtaManager.armWatchdogIfPending(this) { bridge }
 
         bridge?.addWebViewListener(
             object : WebViewListener() {
@@ -74,6 +79,7 @@ class MainActivity : BridgeActivity() {
     }
 
     override fun onDestroy() {
+        OtaManager.cancelWatchdog()
         shareExecutor.shutdown()
         super.onDestroy()
     }

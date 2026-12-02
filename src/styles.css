@@ -285,6 +285,95 @@ textarea {
   }
 }
 
+/* ---------- Android EdgeOne 增量热更新提示条 ---------- */
+.ota-banner {
+  position: fixed;
+  left: 50%;
+  top: calc(12px + var(--safe-t));
+  transform: translateX(-50%);
+  width: min(calc(100% - 24px), 420px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px 10px 14px;
+  border-radius: 16px;
+  background: rgba(255, 250, 242, 0.96);
+  border: 1.5px solid rgba(229, 143, 107, 0.45);
+  box-shadow: 0 8px 24px rgba(74, 56, 44, 0.16);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  z-index: 95;
+  animation: ota-slide-in 0.34s var(--spring) both;
+}
+@keyframes ota-slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(-18px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0) scale(1);
+  }
+}
+.ota-banner-copy {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.ota-banner-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ota-banner-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: none;
+}
+.ota-banner-sub {
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ota-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.ota-banner-btn {
+  margin-left: 0 !important;
+  padding: 0 12px !important;
+  height: 32px !important;
+  font-size: 12.5px !important;
+  white-space: nowrap;
+}
+.ota-banner-close {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--sub);
+  background: rgba(74, 56, 44, 0.06);
+  flex: none;
+}
+.ota-banner-close:active {
+  background: rgba(74, 56, 44, 0.14);
+}
+
 /* ---------- 底部弹层 ---------- */
 .sheet-mask {
   position: fixed;

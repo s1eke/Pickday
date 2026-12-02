@@ -1026,3 +1026,58 @@
 .bi-actions .btn {
   flex: 1;
 }
+
+/* ---------- 关于页：Android EdgeOne 增量热更新 ---------- */
+.me-ota-box {
+  padding: 12px;
+  border-radius: 14px;
+  background: #fbf3e8;
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.me-ota-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.me-ota-badge {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #b86441;
+  background: rgba(229, 143, 107, 0.14);
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.me-ota-desc {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--sub);
+}
+
+.me-ota-ready {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.me-ota-ready-text {
+  font-size: 12.5px;
+  color: var(--ink);
+  line-height: 1.45;
+}
+
+.me-ota-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}

@@ -16,6 +16,12 @@ import {
   type FontScope,
 } from '../lib/font-cache'
 import { getReminderConfig, type ReminderConfig } from '../lib/native-extras'
+import {
+  applyOtaNow,
+  checkAndDownloadOta,
+  formatOtaBytes,
+  useOtaUpdater,
+} from '../lib/ota-updater'
 import { canPromptInstall, isIOS, isNative, isStandalone, onInstallChange, promptInstall, shareFile } from '../lib/platform'
 import { getLockConfig, type PrivacyLockConfig } from '../lib/privacy-lock'
 import {
@@ -134,6 +140,9 @@ export function Me({
   // 隐私锁
   const [lockCfg, setLockCfg] = useState<PrivacyLockConfig>(() => getLockConfig())
   const [lockSheetOpen, setLockSheetOpen] = useState(false)
+
+  // Android EdgeOne 增量热更新
+  const ota = useOtaUpdater()
 
   const refreshStorageEstimate = useCallback(() => {
     if (!navigator.storage?.estimate) return
@@ -441,6 +450,19 @@ export function Me({
     toast('已清除 WebDAV 配置')
   }
 
+  const doCheckOta = async () => {
+    const res = await checkAndDownloadOta({ silent: false, force: true })
+    if (res.phase === 'up_to_date') {
+      toast('当前已是最新版本')
+    } else if (res.phase === 'ready') {
+      toast(`新版本 v${res.remoteVersion ?? ''} 已就绪，可立即重启生效`)
+    } else if (res.phase === 'needs_native_update') {
+      toast('发现含原生更新的新版本，请安装新版 APK')
+    } else if (res.error) {
+      toast(res.error)
+    }
+  }
+
   const storagePercent =
     storageInfo && storageInfo.quota > 0 ? Math.min(100, (storageInfo.usage / storageInfo.quota) * 100) : 0
   const needsBackupReminder =
@@ -621,7 +643,14 @@ export function Me({
             </span>
             <span className="me-row-title">关于拾光</span>
             <span className="me-row-right">
-              <span className="me-row-val mono">v{APP_VERSION}</span>
+              {ota.supported && (ota.phase === 'ready' || ota.phase === 'needs_native_update') ? (
+                <span className="me-row-alert">
+                  <span className="me-row-alert-dot" aria-hidden="true" />
+                  {ota.phase === 'ready' ? '新版本就绪' : '需更新 APK'}
+                </span>
+              ) : (
+                <span className="me-row-val mono">v{APP_VERSION}</span>
+              )}
               <Icon name="chevron-right" size={16} className="me-row-chevron" />
             </span>
           </button>
@@ -1125,6 +1154,95 @@ export function Me({
                 <Icon name="check-circle" size={16} />
                 <span>当前正以独立应用模式离线运行</span>
               </p>
+            )}
+
+            {ota.supported && (
+              <div className="me-ota-box">
+                <div className="me-ota-head">
+                  <div className="me-about-box-title">
+                    <Icon name="sparkles" size={15} />
+                    <span>在线热更新</span>
+                  </div>
+                  <span className="me-ota-badge">
+                    {ota.status?.isOtaActive ? '热更新版' : 'APK 内置版'}
+                  </span>
+                </div>
+
+                <p className="me-ota-desc">
+                  通过 EdgeOne 按文件增量同步界面与功能更新，大体积离线 AI 模型自动本地复用，重启后不丢手账数据。
+                </p>
+
+                {ota.phase === 'downloading' && ota.progress && (
+                  <div className="me-progress-box">
+                    <div className="me-progress-top">
+                      <span>
+                        正在增量下载（{ota.progress.completedFiles}/{ota.progress.totalFiles}）
+                      </span>
+                      <strong>{ota.progress.percent}%</strong>
+                    </div>
+                    <div className="me-progress-track">
+                      <div
+                        className="me-progress-fill"
+                        style={{ width: `${Math.max(4, ota.progress.percent)}%` }}
+                      />
+                    </div>
+                    <div className="me-progress-foot">
+                      <span>
+                        {formatOtaBytes(ota.progress.downloadedBytes)} /{' '}
+                        {formatOtaBytes(ota.progress.totalDownloadBytes)}
+                      </span>
+                      <span>SHA-256 校验中</span>
+                    </div>
+                  </div>
+                )}
+
+                {ota.phase === 'ready' || ota.phase === 'applying' ? (
+                  <div className="me-ota-ready">
+                    <div className="me-ota-ready-text">
+                      新版本 <strong>v{ota.remoteVersion}</strong> 已在本地校验就绪
+                      {ota.downloadBytes > 0 ? `（本次增量 ${formatOtaBytes(ota.downloadBytes)}）` : ''}
+                    </div>
+                    <button
+                      type="button"
+                      className="btn primary"
+                      style={{ width: '100%' }}
+                      disabled={ota.phase === 'applying'}
+                      onClick={() => void applyOtaNow()}
+                    >
+                      {ota.phase === 'applying' ? '正在重启生效…' : '立即重启生效'}
+                    </button>
+                  </div>
+                ) : ota.phase === 'needs_native_update' ? (
+                  <div className="me-status-banner err" role="status">
+                    发现新版本 v{ota.remoteVersion}，包含原生能力升级，请下载安装新版 APK。
+                  </div>
+                ) : (
+                  <div className="me-ota-foot">
+                    <span className="hint" style={{ margin: 0 }}>
+                      {ota.phase === 'up_to_date'
+                        ? '当前已是最新版本'
+                        : ota.error
+                          ? ota.error
+                          : ota.status?.lastRolledBackReleaseId
+                            ? '上次热更新启动异常，已自动回退保护'
+                            : '点击可手动检查线上新版本'}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn small"
+                      style={{ marginLeft: 0 }}
+                      disabled={ota.phase === 'checking' || ota.phase === 'downloading'}
+                      onClick={() => void doCheckOta()}
+                    >
+                      {ota.phase === 'checking'
+                        ? '检查中…'
+                        : ota.phase === 'downloading'
+                          ? '下载中…'
+                          : '检查热更新'}
+                    </button>
+                  </div>
+                )}
+              </div>
             )}
 
             {isNative && (
