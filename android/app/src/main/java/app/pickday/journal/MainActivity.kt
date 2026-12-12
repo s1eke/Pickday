@@ -9,7 +9,9 @@ import android.webkit.WebView
 import android.widget.Toast
 import app.pickday.journal.widget.WidgetDeepLink
 import app.pickday.journal.widget.WidgetFormatters
+import com.getcapacitor.Bridge
 import com.getcapacitor.BridgeActivity
+import com.getcapacitor.ServerPath
 import com.getcapacitor.WebViewListener
 import java.io.File
 import java.io.FileOutputStream
@@ -30,15 +32,14 @@ class MainActivity : BridgeActivity() {
     private var lastHandledWidgetIntent: Intent? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // Reconcile OTA active/staged/rollback bundle path BEFORE BridgeActivity loads WebView
-        OtaManager.prepareBoot(this)
+        // Capacitor 会在 super.onCreate 中读取旧的持久路径。每次启动都只加载 APK 内置资源。
+        LegacyOtaCleanup.prepare(applicationContext, shareExecutor)
+        bridgeBuilder.setServerPath(ServerPath(ServerPath.PathType.ASSET_PATH, Bridge.DEFAULT_WEB_ASSET_DIR))
+        registerPlugin(BundledWebViewPlugin::class.java)
         registerPlugin(SubjectCutoutPlugin::class.java)
         registerPlugin(ReminderPlugin::class.java)
         registerPlugin(WidgetSyncPlugin::class.java)
-        registerPlugin(OtaUpdaterPlugin::class.java)
         super.onCreate(savedInstanceState)
-
-        OtaManager.armWatchdogIfPending(this) { bridge }
 
         bridge?.addWebViewListener(
             object : WebViewListener() {
@@ -80,7 +81,6 @@ class MainActivity : BridgeActivity() {
     }
 
     override fun onDestroy() {
-        OtaManager.cancelWatchdog()
         shareExecutor.shutdown()
         super.onDestroy()
     }

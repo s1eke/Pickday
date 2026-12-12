@@ -16,15 +16,10 @@ import {
   type FontDownloadProgress,
   type FontScope,
 } from '../lib/font-cache'
-import { getReminderConfig, type ReminderConfig } from '../lib/native-extras'
-import {
-  applyOtaNow,
-  checkAndDownloadOta,
-  formatOtaBytes,
-  useOtaUpdater,
-} from '../lib/ota-updater'
+import { getReminderConfig, isAndroidNative, type ReminderConfig } from '../lib/native-extras'
 import { canPromptInstall, isIOS, isNative, isStandalone, onInstallChange, promptInstall, shareFile } from '../lib/platform'
 import { getLockConfig, type PrivacyLockConfig } from '../lib/privacy-lock'
+import { useReleaseUpdate } from '../lib/release-update'
 import {
   cleanOrphanStorage,
   exportBackup,
@@ -77,6 +72,76 @@ function formatLastBackupTime(ts: number | null | undefined): string {
   const days = Math.floor(diff / 86_400_000)
   if (days < 30) return `${days} 天前`
   return dateKey(new Date(ts))
+}
+
+function AndroidReleaseCard() {
+  const { provider, repository, phase, release, error, check } = useReleaseUpdate()
+  if (provider === 'offline') {
+    return <p className="me-sheet-desc">离线版 · 不联网检查更新</p>
+  }
+
+  const checking = phase === 'checking'
+  const result = phase === 'available' || phase === 'current' || phase === 'unavailable' ? release : null
+  const apkUrl = phase === 'available' ? result?.apkUrl : null
+  const action = checking ? '检查中…' : phase === 'error' ? '重试' : phase === 'idle' ? '检查更新' : '重新检查'
+
+  return (
+    <section className="me-about-box me-release" aria-label="Android 版本更新">
+      <div className="me-release-head">
+        <div className="me-release-source">
+          <div className="me-about-box-title">
+            <Icon name="smartphone" size={16} />
+            GitHub Releases
+          </div>
+          <bdi dir="ltr">{repository}</bdi>
+        </div>
+        <button type="button" className="btn" disabled={checking} onClick={() => void check()}>
+          {action}
+        </button>
+      </div>
+
+      <div role="status" aria-atomic="true">
+        {phase === 'idle' && <p>点按「检查更新」后才会访问 GitHub。</p>}
+        {checking && <p>正在查询最新版本…</p>}
+        {phase === 'error' && (
+          <p className="me-release-error">检查失败。{error || '请检查网络连接后重试。'}</p>
+        )}
+        {phase === 'current' && <p>当前已是最新版本。</p>}
+        {(phase === 'unavailable' || phase === 'available') && (
+          result ? (
+            <p>
+              <strong>发现新版本 {result.tag}</strong>
+              {apkUrl ? '，建议更新前先备份手账。' : '，此版本暂未提供 APK。'}
+            </p>
+          ) : <p>未找到公开的正式版本，请确认仓库可访问或稍后再试。</p>
+        )}
+      </div>
+
+      {result && (
+        <>
+          {apkUrl && (
+            <div className="me-release-download">
+              <a className="btn primary" href={apkUrl} rel="noopener noreferrer">
+                <Icon name="download" size={17} />
+                下载 APK
+              </a>
+              <p>在系统浏览器下载后，手动打开 APK 安装。</p>
+            </div>
+          )}
+          <a className="me-release-link" href={result.url} rel="noopener noreferrer">
+            查看 GitHub 发布页 · {result.tag}
+            <Icon name="chevron-right" size={15} />
+          </a>
+          {result.notes.trim() && (
+            <details key={result.tag} className="me-release-notes">
+              <summary>更新说明</summary>
+              <p dir="auto">{result.notes}</p>
+            </details>
+          )}
+        </>
+      )}
+    </section>
+  )
 }
 
 export function Me({
@@ -142,9 +207,6 @@ export function Me({
   // 隐私锁
   const [lockCfg, setLockCfg] = useState<PrivacyLockConfig>(() => getLockConfig())
   const [lockSheetOpen, setLockSheetOpen] = useState(false)
-
-  // Android EdgeOne 增量热更新
-  const ota = useOtaUpdater()
 
   const refreshStorageEstimate = useCallback(() => {
     if (!navigator.storage?.estimate) return
@@ -452,19 +514,6 @@ export function Me({
     toast('已清除 WebDAV 配置')
   }
 
-  const doCheckOta = async () => {
-    const res = await checkAndDownloadOta({ silent: false, force: true })
-    if (res.phase === 'up_to_date') {
-      toast('当前已是最新版本')
-    } else if (res.phase === 'ready') {
-      toast(`新版本 v${res.remoteVersion ?? ''} 已就绪，可立即重启生效`)
-    } else if (res.phase === 'needs_native_update') {
-      toast('发现含原生更新的新版本，请安装新版 APK')
-    } else if (res.error) {
-      toast(res.error)
-    }
-  }
-
   const storagePercent =
     storageInfo && storageInfo.quota > 0 ? Math.min(100, (storageInfo.usage / storageInfo.quota) * 100) : 0
   const needsBackupReminder =
@@ -663,14 +712,7 @@ export function Me({
             </span>
             <span className="me-row-title">关于拾光</span>
             <span className="me-row-right">
-              {ota.supported && (ota.phase === 'ready' || ota.phase === 'needs_native_update') ? (
-                <span className="me-row-alert">
-                  <span className="me-row-alert-dot" aria-hidden="true" />
-                  {ota.phase === 'ready' ? '新版本就绪' : '需更新 APK'}
-                </span>
-              ) : (
-                <span className="me-row-val mono">v{APP_VERSION}</span>
-              )}
+              <span className="me-row-val mono">v{APP_VERSION}</span>
               <Icon name="chevron-right" size={16} className="me-row-chevron" />
             </span>
           </button>
@@ -1152,6 +1194,8 @@ export function Me({
               </div>
             </div>
 
+            {isAndroidNative() && <AndroidReleaseCard />}
+
             <div className="me-about-box">
               <div className="me-about-box-title">
                 <Icon name="shield" size={15} />
@@ -1173,95 +1217,6 @@ export function Me({
                 <Icon name="check-circle" size={16} />
                 <span>当前正以独立应用模式离线运行</span>
               </p>
-            )}
-
-            {ota.supported && (
-              <div className="me-ota-box">
-                <div className="me-ota-head">
-                  <div className="me-about-box-title">
-                    <Icon name="sparkles" size={15} />
-                    <span>在线热更新</span>
-                  </div>
-                  <span className="me-ota-badge">
-                    {ota.status?.isOtaActive ? '热更新版' : 'APK 内置版'}
-                  </span>
-                </div>
-
-                <p className="me-ota-desc">
-                  通过 EdgeOne 按文件增量同步界面与功能更新，大体积离线 AI 模型自动本地复用，重启后不丢手账数据。
-                </p>
-
-                {ota.phase === 'downloading' && ota.progress && (
-                  <div className="me-progress-box">
-                    <div className="me-progress-top">
-                      <span>
-                        正在增量下载（{ota.progress.completedFiles}/{ota.progress.totalFiles}）
-                      </span>
-                      <strong>{ota.progress.percent}%</strong>
-                    </div>
-                    <div className="me-progress-track">
-                      <div
-                        className="me-progress-fill"
-                        style={{ width: `${Math.max(4, ota.progress.percent)}%` }}
-                      />
-                    </div>
-                    <div className="me-progress-foot">
-                      <span>
-                        {formatOtaBytes(ota.progress.downloadedBytes)} /{' '}
-                        {formatOtaBytes(ota.progress.totalDownloadBytes)}
-                      </span>
-                      <span>SHA-256 校验中</span>
-                    </div>
-                  </div>
-                )}
-
-                {ota.phase === 'ready' || ota.phase === 'applying' ? (
-                  <div className="me-ota-ready">
-                    <div className="me-ota-ready-text">
-                      新版本 <strong>v{ota.remoteVersion}</strong> 已在本地校验就绪
-                      {ota.downloadBytes > 0 ? `（本次增量 ${formatOtaBytes(ota.downloadBytes)}）` : ''}
-                    </div>
-                    <button
-                      type="button"
-                      className="btn primary"
-                      style={{ width: '100%' }}
-                      disabled={ota.phase === 'applying'}
-                      onClick={() => void applyOtaNow()}
-                    >
-                      {ota.phase === 'applying' ? '正在重启生效…' : '立即重启生效'}
-                    </button>
-                  </div>
-                ) : ota.phase === 'needs_native_update' ? (
-                  <div className="me-status-banner err" role="status">
-                    发现新版本 v{ota.remoteVersion}，包含原生能力升级，请下载安装新版 APK。
-                  </div>
-                ) : (
-                  <div className="me-ota-foot">
-                    <span className="hint" style={{ margin: 0 }}>
-                      {ota.phase === 'up_to_date'
-                        ? '当前已是最新版本'
-                        : ota.error
-                          ? ota.error
-                          : ota.status?.lastRolledBackReleaseId
-                            ? '上次热更新启动异常，已自动回退保护'
-                            : '点击可手动检查线上新版本'}
-                    </span>
-                    <button
-                      type="button"
-                      className="btn small"
-                      style={{ marginLeft: 0 }}
-                      disabled={ota.phase === 'checking' || ota.phase === 'downloading'}
-                      onClick={() => void doCheckOta()}
-                    >
-                      {ota.phase === 'checking'
-                        ? '检查中…'
-                        : ota.phase === 'downloading'
-                          ? '下载中…'
-                          : '检查热更新'}
-                    </button>
-                  </div>
-                )}
-              </div>
             )}
 
             {isNative && (

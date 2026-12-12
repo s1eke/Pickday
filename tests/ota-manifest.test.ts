@@ -6,10 +6,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 // @ts-ignore -- ESM build script (.mjs)
 import {
   buildOtaManifest,
-  EDGEONE_MAX_FILE_BYTES,
   OTA_MANIFEST_FILENAME,
   OTA_SCHEMA_VERSION,
-  readOtaConfig,
   shouldIncludeOtaFile,
   writeOtaManifest,
 } from '../scripts/gen-ota-manifest.mjs'
@@ -30,12 +28,6 @@ afterEach(() => {
 })
 
 describe('scripts/gen-ota-manifest', () => {
-  it('reads EdgeOne origin and minNativeVersionCode from package.json', () => {
-    const cfg = readOtaConfig()
-    expect(cfg.origin).toBe('https://updates.invalid')
-    expect(cfg.minNativeVersionCode).toBeGreaterThanOrEqual(2000)
-  })
-
   it('filters out PWA SW files, source maps, manifest itself, and unsafe paths', () => {
     expect(shouldIncludeOtaFile('index.html')).toBe(true)
     expect(shouldIncludeOtaFile('assets/index-abc123.js')).toBe(true)
@@ -77,7 +69,6 @@ describe('scripts/gen-ota-manifest', () => {
       'index.html',
       'models/zh-vocab.json',
     ])
-    expect(first.stats.oversizedFiles).toEqual([])
     expect(first.manifest.files['assets/app.js'].sha256).toBe(
       createHash('sha256').update('console.log("v1")').digest('hex'),
     )
@@ -114,9 +105,5 @@ describe('scripts/gen-ota-manifest', () => {
     const dist = makeTempDist()
     writeFileSync(join(dist, 'other.txt'), 'hello')
     expect(() => buildOtaManifest({ distDir: dist })).toThrow(/index\.html/)
-  })
-
-  it('uses 25 MiB (26,214,400 bytes) as EdgeOne single-file threshold', () => {
-    expect(EDGEONE_MAX_FILE_BYTES).toBe(25 * 1024 * 1024)
   })
 })

@@ -37,7 +37,12 @@ jobs:
       - run: npm ci --no-audit
       - run: npm test
       - name: Typecheck and build web bundle
-        run: npm run build
+        env:
+          PICKDAY_UPDATE_PROVIDER: ${{ github.ref_type == 'tag' && 'github' || 'offline' }}
+          PICKDAY_UPDATE_REPOSITORY: ${{ github.repository }}
+        run: |
+          npm run build
+          test ! -e dist/ota-manifest.json
       - run: node scripts/test-mask-refine.mjs
 
       - name: Package the tested web bundle

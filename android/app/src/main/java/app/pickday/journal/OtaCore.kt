@@ -1,22 +1,14 @@
 package app.pickday.journal
 
-import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 
-/**
- * Pure Kotlin OTA manifest domain models, validation rules, URL builder, and incremental diff planner.
- * Kept free of Android framework dependencies so every edge case can be verified in JVM unit tests.
- */
+/** 离线增量计算与格式检查。这里只估算可复用资源，不负责验证发布者、下载或加载代码。 */
 object OtaCore {
 
     const val SCHEMA_VERSION = 1
-    const val DEFAULT_ORIGIN = "https://updates.invalid"
-    const val MANIFEST_FILENAME = "ota-manifest.json"
-    const val MAX_MANIFEST_BYTES = 2 * 1024 * 1024L
 
     private val SHA256_REGEX = Regex("^[0-9a-f]{64}$")
-    private val RELEASE_ID_REGEX = Regex("^[a-zA-Z0-9._-]{1,96}$")
+    private val RELEASE_ID_REGEX = Regex("^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$")
 
     data class FileEntry(
         val path: String,
@@ -55,14 +47,6 @@ object OtaCore {
         val totalBytes: Long get() = downloadBytes + reusedBytes
     }
 
-    enum class CheckDecision {
-        UP_TO_DATE,
-        UPDATE_AVAILABLE,
-        STAGED_READY,
-        NEEDS_NATIVE_UPDATE,
-        SKIPPED_FAILED_RELEASE,
-    }
-
     fun isValidSafeRelativePath(path: String): Boolean {
         if (path.isEmpty() || path.length > 256) return false
         if (path.startsWith("/") || path.endsWith("/") || path.contains("\\")) return false
@@ -81,28 +65,6 @@ object OtaCore {
     fun isValidSha256(value: String): Boolean = SHA256_REGEX.matches(value)
 
     fun isValidReleaseId(value: String): Boolean = RELEASE_ID_REGEX.matches(value)
-
-    fun normalizeOrigin(raw: String?): String {
-        val trimmed = raw?.trim().orEmpty().trimEnd('/')
-        if (trimmed.startsWith("https://") && trimmed.length > "https://".length) {
-            return trimmed
-        }
-        return DEFAULT_ORIGIN
-    }
-
-    fun buildManifestUrl(origin: String, cacheBuster: Long): String {
-        val cleanOrigin = normalizeOrigin(origin)
-        return "$cleanOrigin/$MANIFEST_FILENAME?t=$cacheBuster"
-    }
-
-    fun buildFileUrl(origin: String, relPath: String): String {
-        require(isValidSafeRelativePath(relPath)) { "Unsafe relative path: $relPath" }
-        val cleanOrigin = normalizeOrigin(origin)
-        val encoded = relPath.split('/').joinToString("/") { segment ->
-            URLEncoder.encode(segment, StandardCharsets.UTF_8.name()).replace("+", "%20")
-        }
-        return "$cleanOrigin/$encoded"
-    }
 
     fun validateManifest(manifest: Manifest): String? {
         if (manifest.schemaVersion != SCHEMA_VERSION) {
@@ -127,7 +89,7 @@ object OtaCore {
             return "missing_index_html"
         }
         for ((key, entry) in manifest.files) {
-            if (key != entry.path || !isValidSafeRelativePath(entry.path)) {
+            if (key != entry.path || key == "ota-manifest.json" || !isValidSafeRelativePath(entry.path)) {
                 return "unsafe_file_path:$key"
             }
             if (!isValidSha256(entry.sha256)) {
@@ -138,34 +100,6 @@ object OtaCore {
             }
         }
         return null
-    }
-
-    fun evaluateUpdate(
-        remote: Manifest,
-        nativeVersionCode: Long,
-        runningBundleHash: String?,
-        stagedReleaseId: String?,
-        stagedBundleHash: String?,
-        failedReleaseId: String?,
-        force: Boolean = false,
-    ): CheckDecision {
-        if (remote.minNativeVersionCode > nativeVersionCode) {
-            return CheckDecision.NEEDS_NATIVE_UPDATE
-        }
-        if (!runningBundleHash.isNullOrBlank() && remote.bundleHash == runningBundleHash) {
-            return CheckDecision.UP_TO_DATE
-        }
-        if (
-            !stagedReleaseId.isNullOrBlank() &&
-            !stagedBundleHash.isNullOrBlank() &&
-            stagedBundleHash == remote.bundleHash
-        ) {
-            return CheckDecision.STAGED_READY
-        }
-        if (!force && !failedReleaseId.isNullOrBlank() && failedReleaseId == remote.releaseId) {
-            return CheckDecision.SKIPPED_FAILED_RELEASE
-        }
-        return CheckDecision.UPDATE_AVAILABLE
     }
 
     fun planDownload(

@@ -1,37 +1,14 @@
-// 生成 dist/ota-manifest.json：供 Android Capacitor APK 从 EdgeOne 做按文件 SHA-256 增量热更新。
-// 仅依赖 Node.js 内置模块，随 `npm run build` 在本地与 EdgeOne Pages 构建环境自动执行，不产生任何 zip 大文件。
+// 保留增量更新的清单算法供测试。常规构建不生成或发布未签名的更新清单。
 import { createHash } from 'node:crypto'
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, posix, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { resolveVersion } from './version.mjs'
 
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const pkgPath = resolve(rootDir, 'package.json')
 
 export const OTA_SCHEMA_VERSION = 1
 export const OTA_MANIFEST_FILENAME = 'ota-manifest.json'
-/** EdgeOne Pages 单文件上限（25 MiB = 26,214,400 bytes） */
-export const EDGEONE_MAX_FILE_BYTES = 25 * 1024 * 1024
-
-const DEFAULT_OTA_ORIGIN = 'https://updates.invalid'
-
-export function readOtaConfig(packageJsonPath = pkgPath) {
-  const pkg = JSON.parse(readFileSync(packageJsonPath, 'utf8'))
-  const rawOta = pkg && typeof pkg.ota === 'object' && pkg.ota !== null ? pkg.ota : {}
-  const envOrigin = typeof process.env.PICKDAY_OTA_ORIGIN === 'string' ? process.env.PICKDAY_OTA_ORIGIN.trim() : ''
-  const rawOrigin = envOrigin || (typeof rawOta.origin === 'string' ? rawOta.origin.trim() : '') || DEFAULT_OTA_ORIGIN
-  const origin = rawOrigin.replace(/\/+$/, '')
-
-  const rawMinCode = Number(rawOta.minNativeVersionCode)
-  const minNativeVersionCode =
-    Number.isInteger(rawMinCode) && rawMinCode >= 1 ? rawMinCode : resolveVersion().versionCode
-
-  return {
-    origin,
-    minNativeVersionCode,
-  }
-}
 
 export function shouldIncludeOtaFile(relPath) {
   if (!relPath || typeof relPath !== 'string') return false
@@ -76,7 +53,7 @@ export function sanitizeReleaseId(version, bundleHash) {
 export function buildOtaManifest({
   distDir = resolve(rootDir, 'dist'),
   versionInfo = resolveVersion(),
-  minNativeVersionCode = readOtaConfig().minNativeVersionCode,
+  minNativeVersionCode = versionInfo.versionCode,
   builtAt = new Date().toISOString(),
 } = {}) {
   if (!existsSync(distDir)) {
@@ -88,7 +65,6 @@ export function buildOtaManifest({
   const hashLines = []
   let totalBytes = 0
   let maxFile = { path: '', size: 0 }
-  const oversizedFiles = []
 
   for (const { rel, abs } of collected) {
     const size = statSync(abs).size
@@ -98,9 +74,6 @@ export function buildOtaManifest({
     totalBytes += size
     if (size > maxFile.size) {
       maxFile = { path: rel, size }
-    }
-    if (size > EDGEONE_MAX_FILE_BYTES) {
-      oversizedFiles.push({ path: rel, size })
     }
   }
 
@@ -132,7 +105,6 @@ export function buildOtaManifest({
       fileCount: collected.length,
       totalBytes,
       maxFile,
-      oversizedFiles,
     },
   }
 }
@@ -143,39 +115,4 @@ export function writeOtaManifest(options = {}) {
   const outPath = resolve(distDir, OTA_MANIFEST_FILENAME)
   writeFileSync(outPath, `${JSON.stringify(result.manifest, null, 2)}\n`, 'utf8')
   return { ...result, outPath }
-}
-
-function formatMb(bytes) {
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`
-}
-
-function isDirectCliRun() {
-  const entry = process.argv[1]
-  if (!entry) return false
-  const selfPath = fileURLToPath(import.meta.url)
-  const entryPath = resolve(entry)
-  if (selfPath === entryPath) return true
-  try {
-    return realpathSync(selfPath) === realpathSync(entryPath)
-  } catch {
-    return false
-  }
-}
-
-if (isDirectCliRun()) {
-  const { manifest, stats, outPath } = writeOtaManifest()
-  const manifestBytes = statSync(outPath).size
-  console.log(
-    `[ota] ✓ ${OTA_MANIFEST_FILENAME} (${(manifestBytes / 1024).toFixed(1)} KB) · releaseId=${manifest.releaseId} · ${stats.fileCount} files (${formatMb(stats.totalBytes)}) · minNativeVersionCode=${manifest.minNativeVersionCode}`,
-  )
-  console.log(
-    `[ota]   max single file: ${stats.maxFile.path} (${formatMb(stats.maxFile.size)} / 25.00 MiB EdgeOne limit)`,
-  )
-  if (stats.oversizedFiles.length > 0) {
-    for (const f of stats.oversizedFiles) {
-      console.warn(
-        `[ota] ⚠ ${f.path} (${formatMb(f.size)}) exceeds EdgeOne 25 MiB single-file limit!`,
-      )
-    }
-  }
 }

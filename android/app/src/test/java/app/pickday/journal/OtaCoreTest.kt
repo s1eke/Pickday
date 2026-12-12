@@ -65,73 +65,14 @@ class OtaCoreTest {
     }
 
     @Test
-    fun evaluateUpdate_enforcesNativeVersionGateAndRollbackSkip() {
-        val remote = sampleManifest(minNative = 2001L)
-
-        // Old APK (2000) must NOT hot-update to manifest requiring native 2001
-        assertEquals(
-            OtaCore.CheckDecision.NEEDS_NATIVE_UPDATE,
-            OtaCore.evaluateUpdate(
-                remote = remote,
-                nativeVersionCode = 2000L,
-                runningBundleHash = hash("bundle-v1"),
-                stagedReleaseId = null,
-                stagedBundleHash = null,
-                failedReleaseId = null,
-            ),
-        )
-
-        // Matching running bundle hash -> UP_TO_DATE
-        assertEquals(
-            OtaCore.CheckDecision.UP_TO_DATE,
-            OtaCore.evaluateUpdate(
-                remote = remote,
-                nativeVersionCode = 2001L,
-                runningBundleHash = remote.bundleHash,
-                stagedReleaseId = null,
-                stagedBundleHash = null,
-                failedReleaseId = null,
-            ),
-        )
-
-        // Already staged -> STAGED_READY
-        assertEquals(
-            OtaCore.CheckDecision.STAGED_READY,
-            OtaCore.evaluateUpdate(
-                remote = remote,
-                nativeVersionCode = 2001L,
-                runningBundleHash = hash("bundle-v1"),
-                stagedReleaseId = remote.releaseId,
-                stagedBundleHash = remote.bundleHash,
-                failedReleaseId = null,
-            ),
-        )
-
-        // Previously rolled-back release -> skipped in silent mode, allowed when forced
-        assertEquals(
-            OtaCore.CheckDecision.SKIPPED_FAILED_RELEASE,
-            OtaCore.evaluateUpdate(
-                remote = remote,
-                nativeVersionCode = 2001L,
-                runningBundleHash = hash("bundle-v1"),
-                stagedReleaseId = null,
-                stagedBundleHash = null,
-                failedReleaseId = remote.releaseId,
-                force = false,
-            ),
-        )
-        assertEquals(
-            OtaCore.CheckDecision.UPDATE_AVAILABLE,
-            OtaCore.evaluateUpdate(
-                remote = remote,
-                nativeVersionCode = 2001L,
-                runningBundleHash = hash("bundle-v1"),
-                stagedReleaseId = null,
-                stagedBundleHash = null,
-                failedReleaseId = remote.releaseId,
-                force = true,
-            ),
-        )
+    fun validateManifest_rejectsUnsafeReleaseIdsAndReservedPaths() {
+        for (id in listOf("", ".", "..", ".partial", "a/b")) {
+            assertEquals("invalid_release_id", OtaCore.validateManifest(sampleManifest(releaseId = id)))
+        }
+        val sample = sampleManifest()
+        val key = "ota-manifest.json"
+        val entries = sample.files + (key to OtaCore.FileEntry(key, hash("manifest"), 20L))
+        assertNotNull(OtaCore.validateManifest(sample.copy(files = entries)))
     }
 
     @Test
@@ -161,22 +102,14 @@ class OtaCoreTest {
     }
 
     @Test
-    fun originAndUrlBuilders_normalizeTrailingSlashesAndEncodeSegments() {
-        assertEquals(
-            "https://updates.invalid",
-            OtaCore.normalizeOrigin("https://updates.invalid/"),
-        )
-        assertEquals(
-            OtaCore.DEFAULT_ORIGIN,
-            OtaCore.normalizeOrigin("http://insecure.local"),
-        )
-        assertEquals(
-            "https://updates.invalid/ota-manifest.json?t=12345",
-            OtaCore.buildManifestUrl("https://updates.invalid/", 12345L),
-        )
-        assertEquals(
-            "https://updates.invalid/models/vision-encoder.onnx",
-            OtaCore.buildFileUrl("https://updates.invalid/", "models/vision-encoder.onnx"),
-        )
+    fun planDownload_skipsWrongSizedCacheAndChoosesMatchingBuiltInFile() {
+        val sample = sampleManifest()
+        val incorrectSizes = sample.files.values.associate { it.sha256 to it.size - 1 }
+        val builtIn = sample.files - "index.html"
+        val plan = OtaCore.planDownload(sample, incorrectSizes, builtIn)
+        assertEquals(1, plan.downloadFiles)
+        assertEquals(1261L, plan.downloadBytes)
+        assertEquals(3, plan.reusedFiles)
+        assertFalse(plan.items.any { it.source == OtaCore.FileSource.BLOB_CACHE })
     }
 }

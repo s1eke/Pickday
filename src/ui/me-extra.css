@@ -875,6 +875,95 @@
   color: #6f5a49;
 }
 
+/* Android 关于页，手动检查 GitHub 发布版本 */
+.me-release {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+.me-release-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.me-release-source {
+  flex: 1 1 124px;
+  min-width: 0;
+  font-size: 12.5px;
+  color: #6f5a49;
+}
+
+.me-release-source .me-about-box-title {
+  margin-bottom: 1px;
+}
+
+.me-release .btn {
+  min-height: 44px;
+  padding-inline: 14px;
+  border-radius: 22px;
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.me-release p.me-release-error {
+  color: #a83f31;
+}
+
+.me-release-download {
+  display: grid;
+  gap: 5px;
+  text-align: center;
+  margin-top: 3px;
+}
+
+.me-release-download .btn {
+  --accent: #ab5032;
+}
+
+.me-release-download p {
+  font-size: 12px;
+}
+
+.me-release-link {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: #934525;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.me-release-link,
+.me-release-notes summary {
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1.5;
+  padding-block: 11px;
+  margin-block: -4px;
+}
+
+.me-release-notes {
+  border-top: 1px dashed #d7c5b3;
+}
+
+.me-release-notes summary {
+  font-weight: 600;
+}
+
+.me-release-notes p {
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: var(--card);
+  white-space: pre-wrap;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
 /* ---------- 备份恢复冲突确认弹层 (BackupImportSheet) ---------- */
 .bi-body {
   display: flex;
@@ -1025,59 +1114,4 @@
 
 .bi-actions .btn {
   flex: 1;
-}
-
-/* ---------- 关于页：Android EdgeOne 增量热更新 ---------- */
-.me-ota-box {
-  padding: 12px;
-  border-radius: 14px;
-  background: #fbf3e8;
-  border: 1px solid var(--line);
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-}
-
-.me-ota-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.me-ota-badge {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: #b86441;
-  background: rgba(229, 143, 107, 0.14);
-  padding: 2px 8px;
-  border-radius: 999px;
-  white-space: nowrap;
-}
-
-.me-ota-desc {
-  margin: 0;
-  font-size: 12.5px;
-  line-height: 1.5;
-  color: var(--sub);
-}
-
-.me-ota-ready {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.me-ota-ready-text {
-  font-size: 12.5px;
-  color: var(--ink);
-  line-height: 1.45;
-}
-
-.me-ota-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
 }

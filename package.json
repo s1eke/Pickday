@@ -4,14 +4,12 @@
   "version": "0.2.0",
   "type": "module",
   "description": "拾光 —— 纯前端的日常手账：拍照抠图做贴纸、自动配评语，可打包 APK / 安装为 PWA",
-  "ota": {
-    "origin": "https://updates.invalid",
-    "minNativeVersionCode": 2000
+  "updates": {
+    "provider": "offline"
   },
   "scripts": {
     "dev": "vite --host",
-    "build": "tsc --noEmit && vite build && node scripts/gen-ota-manifest.mjs",
-    "ota:manifest": "node scripts/gen-ota-manifest.mjs",
+    "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

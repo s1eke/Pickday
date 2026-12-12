@@ -39,7 +39,7 @@ ZIP v2 包含已保存的手账、贴纸、时光合集及所选的编辑素材�
 ## 离线使用与本地识别
 
 - **浏览器和 PWA** 首次选图时按需加载模型和词表，也可以联网时在 **我的 → 提前加载抠图与识别** 主动加载。模型、词表和 WASM 运行时合计约 53 MB。生产版通过 Service Worker 缓存资源，离线可用性取决于缓存是否完整、是否被系统清除。
-- **Android APK** 已打包本地模型、词表和 WASM。优先使用 ML Kit 主体分割，原生能力不可用时回退到本地 ONNX 管线。APK 还支持每日提醒、4×2 桌面小组件和在线检查更新。原生能力变更需要安装新版 APK。
+- **Android APK** 已打包本地模型、词表和 WASM。优先使用 ML Kit 主体分割，原生能力不可用时回退到本地 ONNX 管线。APK 还支持每日提醒和 4×2 桌面小组件。应用启动和回到前台时不会联网检查版本或下载更新。
 - **抠图** 遇到无明显主体的照片会保留整张画面。可在「修边与评语」里用区块选择、框选、擦除或恢复工具调整蒙版。贴纸样式有白边、奶油边、邮票、无边和拍立得。拍立得支持日期印记。
 - **识别** 先分析主体视角，结果不明确时再补充其他视角。TinyCLIP 将图像与 773 个中文概念及 10 种氛围匹配，并结合本机已确认的名字。识别可能出错，可点候选名称或自己填写。未识别出物品时仍可保存贴纸。
 - **评语** 由本地文案模板生成，参考拍摄时间、手账日期、天气、心情和画面氛围。可以换一句、改写或清空。在 **我的 → 评语语气** 可选温柔拾光、轻松吐槽、简短诗意和吃货日常。字体设置支持按需下载霞鹜文楷。
@@ -58,7 +58,7 @@ npm run models     # 检查本地模型文件和中文词表
 npm run typecheck  # TypeScript 类型检查
 npm test           # Vitest 单元测试
 node scripts/test-mask-refine.mjs
-npm run build      # 类型检查、构建 dist/ 并生成 OTA 清单
+npm run build      # 类型检查并构建 dist/
 npm run preview    # 预览生产版，验证 Service Worker 和离线缓存
 ```
 
@@ -83,7 +83,21 @@ npm run preview    # 预览生产版，验证 Service Worker 和离线缓存
 
 `package.json` 的 `version` 声明基础版本。`scripts/version.mjs` 拼接 Git 七位短提交号，生成 `major.minor.patch.<commit>` 及 Android `versionCode`。没有 Git 信息时使用 `dev` 后缀。运行 `node scripts/version.mjs --json` 可查看实际值。Vite、Gradle 和 APK 构建脚本共用这份版本信息。
 
-`npm run build` 会生成 `dist/ota-manifest.json`，也可用 `npm run ota:manifest` 重新生成。Android 更新源和最低原生版本由 `package.json` 中的 `ota` 配置。GitHub Release 不会自动部署 OTA 更新。
+#### Android 手动更新
+
+- **源码构建** 默认使用 `package.json` 中的 `updates.provider = "offline"`。更新模块不会访问任何服务器。该设置只控制版本检查，WebDAV、字体下载等功能仍可按需使用。
+- **GitHub Release APK** 在打版本标签时由 CI 指定当前仓库，Fork 打包时也会使用自己的仓库。进入 **我的 → 关于拾光 → 检查更新** 才会访问 GitHub 的公开发布接口。可以查看更新说明，点 **下载 APK** 后在系统浏览器下载，再手动安装。只有更高版本且有对应 APK 的正式版会显示下载按钮。检查更新不会发送照片或手账内容。
+- **旧版升级** 请先保存草稿并导出备份，再用相同包名和签名的新版 APK 覆盖安装。首次启动会清除旧热更新路径和缓存，保留手账数据库。未升级的旧 APK 仍按旧规则检查更新。
+
+本地要启用手动检查，可在构建时同时指定以下两个变量。请将示例仓库替换为自己的公开仓库。
+
+```bash
+PICKDAY_UPDATE_PROVIDER=github PICKDAY_UPDATE_REPOSITORY=owner/repo npm run apk:release
+```
+
+也可以在 `package.json` 的 `updates` 中配置 `provider` 和 `repository`。环境变量优先。GitHub 模式缺少有效仓库名时会停止构建。旧的 `PICKDAY_OTA_ORIGIN` 不再生效。
+
+Android 只加载 APK 内置的 Web 资源。普通构建不会生成 `ota-manifest.json`，部署静态网站时请同步移除旧清单。增量资源清单和差异计算保留为离线算法，可运行 `npm test -- tests/release-update.test.ts tests/ota-manifest.test.ts` 和 Android 单测验证。浏览器和 PWA 仍通过站点的 Service Worker 更新。
 
 ### 通过版本标签发布 GitHub Release
 

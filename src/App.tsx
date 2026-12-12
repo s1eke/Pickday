@@ -4,13 +4,6 @@ import { backStackSize, handleBack } from './lib/backstack'
 import { computeSpecForRecord } from './lib/collection-layout'
 import { dateKey } from './lib/dates'
 import { listenWidgetAction, type WidgetDeepLink } from './lib/native-extras'
-import {
-  applyOtaNow,
-  checkAndDownloadOta,
-  dismissOtaBanner,
-  notifyOtaReady,
-  useOtaUpdater,
-} from './lib/ota-updater'
 import { isNative, listenSharedImages, pickPhotos } from './lib/platform'
 import { isLockEnabled, shouldLockOnResume, subscribeLockChange } from './lib/privacy-lock'
 import { whenSaved } from './lib/saver'
@@ -76,7 +69,6 @@ export function App() {
   const [activeCollection, setActiveCollection] = useState<CollectionRecord | null>(null)
   const [picker, setPicker] = useState(false)
   const [locked, setLocked] = useState(() => isLockEnabled())
-  const ota = useOtaUpdater()
 
   const pagesLoadedRef = useRef(false)
   const pagesRef = useRef<Page[]>([])
@@ -236,9 +228,6 @@ export function App() {
           },
           { immediate: true },
         )
-      }
-      if (isNative) {
-        void checkAndDownloadOta({ silent: true })
       }
     }
     const onVisibility = () => {
@@ -425,14 +414,6 @@ export function App() {
       remove?.()
     }
   }, [requestEditorExit])
-
-  // 只在用户选择照片或主动下载时预热模型，阅读和编辑手账不触发模型加载。
-  useEffect(() => {
-    if (!isNative) return
-    void notifyOtaReady()
-    const timer = setTimeout(() => void checkAndDownloadOta({ silent: true }), 2600)
-    return () => clearTimeout(timer)
-  }, [])
 
   const open = useCallback((route: EditorRoute) => {
     history.pushState({ editor: true }, '')
@@ -939,37 +920,6 @@ export function App() {
             setLocked(false)
           }}
         />
-      )}
-      {ota.supported && !locked && !editing && (ota.phase === 'ready' || ota.phase === 'applying') && !ota.bannerDismissed && (
-        <div className="ota-banner" role="status" aria-live="polite">
-          <div className="ota-banner-copy">
-            <div className="ota-banner-title">
-              <span className="ota-banner-dot" aria-hidden="true" />
-              <span>发现新版本 {ota.remoteVersion ? `v${ota.remoteVersion}` : ''}</span>
-            </div>
-            <div className="ota-banner-sub">新资源已在后台就绪，重启不丢手账数据</div>
-          </div>
-          <div className="ota-banner-actions">
-            <button
-              type="button"
-              className="btn primary small ota-banner-btn"
-              disabled={ota.phase === 'applying'}
-              onClick={() => void applyOtaNow()}
-            >
-              {ota.phase === 'applying' ? '重启中…' : '立即重启生效'}
-            </button>
-            {ota.phase !== 'applying' && (
-              <button
-                type="button"
-                className="ota-banner-close"
-                aria-label="稍后更新"
-                onClick={dismissOtaBanner}
-              >
-                <Icon name="close" size={14} />
-              </button>
-            )}
-          </div>
-        </div>
       )}
       <ToastHost />
     </>

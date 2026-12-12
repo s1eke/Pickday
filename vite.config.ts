@@ -1,23 +1,20 @@
-import { defineConfig, type UserConfig } from 'vite'
+import { defineConfig, loadEnv, type UserConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 // @ts-ignore -- ESM version SSOT helper (.mjs)
 import { resolveVersion } from './scripts/version.mjs'
-// @ts-ignore -- ESM OTA config helper (.mjs)
-import { readOtaConfig } from './scripts/gen-ota-manifest.mjs'
+import { resolveUpdateRepository } from './scripts/update-config.ts'
+import pkg from './package.json' with { type: 'json' }
 
 // base 用相对路径：同一份 dist 既能放进 Capacitor，也能部署到任意子路径当 PWA
-export default defineConfig((): UserConfig => {
+export default defineConfig(({ mode }): UserConfig => {
   const ver: {
     baseVersion: string
     commitId: string
     fullVersion: string
     versionCode: number
   } = resolveVersion()
-  const otaCfg: {
-    origin: string
-    minNativeVersionCode: number
-  } = readOtaConfig()
+  const updateRepository = resolveUpdateRepository(pkg.updates, loadEnv(mode, '.', 'PICKDAY_UPDATE_'))
 
   return {
     base: './',
@@ -26,7 +23,7 @@ export default defineConfig((): UserConfig => {
       __APP_BASE_VERSION__: JSON.stringify(ver.baseVersion),
       __APP_COMMIT_ID__: JSON.stringify(ver.commitId),
       __APP_VERSION_CODE__: JSON.stringify(ver.versionCode),
-      __OTA_ORIGIN__: JSON.stringify(otaCfg.origin),
+      __UPDATE_REPOSITORY__: JSON.stringify(updateRepository),
     },
     plugins: [
       react(),
