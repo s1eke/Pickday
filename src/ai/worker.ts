@@ -8,9 +8,9 @@ import { initSegEngine, runSegment, warmupSegEngine } from './seg-engine'
 
 type Req =
   | { id: number; type: 'init'; base: string }
-  | { id: number; type: 'warmup' }
+  | { id: number; type: 'warmup'; visionOnly?: boolean }
   | { id: number; type: 'segment'; data: Float32Array; size: number }
-  | { id: number; type: 'classify'; data: Float32Array; size: number; count: number; weights?: number[] }
+  | { id: number; type: 'classify'; data: Float32Array; size: number; count: number; weights?: number[]; firstEmbed?: Float32Array }
 
 async function handle(req: Req): Promise<{ result?: unknown; transfer?: Transferable[] }> {
   switch (req.type) {
@@ -21,14 +21,14 @@ async function handle(req: Req): Promise<{ result?: unknown; transfer?: Transfer
       initClsEngine(req.base)
       return {}
     case 'warmup':
-      await Promise.all([warmupSegEngine(), warmupVision()])
+      await Promise.all([req.visionOnly ? undefined : warmupSegEngine(), warmupVision()])
       return {}
     case 'segment': {
       const { mask, peak } = await runSegment(req.data, req.size)
       return { result: { mask, peak }, transfer: [mask.buffer] }
     }
     case 'classify': {
-      const out = await classifyViews(req.data, req.size, req.count, req.weights)
+      const out = await classifyViews(req.data, req.size, req.count, req.weights, req.firstEmbed)
       const transfer: Transferable[] = out.embed.byteLength > 0 ? [out.embed.buffer] : []
       return { result: out, transfer }
     }

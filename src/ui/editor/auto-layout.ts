@@ -1,6 +1,8 @@
 // 一键自动排版：4 种手账拼贴预设（纯函数，保留锁定项与手绘涂鸦，锚定气泡随宿主贴纸联动）
 import { PAGE_H, PAGE_W } from '../../lib/types'
 import type { Item, StickerItem, TipItem } from '../../lib/types'
+import { StickerPlacement, type StickerShapes } from './sticker-placement'
+export { readStickerShape, sampleStickerShape, type StickerShape, type StickerShapes } from './sticker-placement'
 
 export type LayoutPreset = 'scatter' | 'magazine' | 'timeline' | 'grid'
 
@@ -17,7 +19,6 @@ export const LAYOUT_PRESETS: LayoutPresetMeta[] = [
   { key: 'grid', name: '对称网格', desc: '整齐双列排布' },
 ]
 
-const HEADER_SAFE_Y = 72
 const PAD_X = 20
 const PAD_BOTTOM = 18
 
@@ -32,33 +33,6 @@ function fitScale(w: number, h: number, maxW: number, maxH: number): number {
   const safeW = Math.max(1, w)
   const safeH = Math.max(1, h)
   return clamp(Math.min(maxW / safeW, maxH / safeH), 0.38, 1.65)
-}
-
-function clampStickerInBounds(
-  st: StickerItem,
-  x: number,
-  y: number,
-  scale: number,
-  rot: number,
-): StickerItem {
-  const rad = (Math.abs(rot) * Math.PI) / 180
-  const cos = Math.cos(rad)
-  const sin = Math.sin(rad)
-  const effW = (st.w * cos + st.h * sin) * scale
-  const effH = (st.w * sin + st.h * cos) * scale
-  const halfW = Math.min(effW / 2, PAGE_W / 2 - 12)
-  const halfH = Math.min(effH / 2, (PAGE_H - HEADER_SAFE_Y) / 2 - 10)
-  const minX = Math.max(12, halfW + 8)
-  const maxX = Math.min(PAGE_W - 12, PAGE_W - halfW - 8)
-  const minY = Math.max(HEADER_SAFE_Y, HEADER_SAFE_Y + halfH * 0.65)
-  const maxY = Math.min(PAGE_H - 12, PAGE_H - halfH - 8)
-  return {
-    ...st,
-    x: round1(minX <= maxX ? clamp(x, minX, maxX) : PAGE_W / 2),
-    y: round1(minY <= maxY ? clamp(y, minY, maxY) : (HEADER_SAFE_Y + PAGE_H) / 2),
-    scale: Math.round(scale * 100) / 100,
-    rot: round1(rot),
-  }
 }
 
 interface SlotSpec {
@@ -264,7 +238,7 @@ function estimateTipHalfSize(tip: TipItem): { halfW: number; halfH: number } {
  * - 装饰贴纸若未锁定，则轻柔点缀到边角（若页面仅有装饰贴纸则按预设排布）
  * - 绑定到宿主贴纸的 `TipItem`（`anchor === sticker.id`）随宿主贴纸联动并约束在画布边界内（y >= 72）
  */
-export function applyAutoLayout(items: Item[], preset: LayoutPreset): Item[] {
+export function applyAutoLayout(items: Item[], preset: LayoutPreset, shapes?: StickerShapes): Item[] {
   if (items.length === 0) return []
 
   const oldById = new Map<string, Item>()
@@ -290,19 +264,30 @@ export function applyAutoLayout(items: Item[], preset: LayoutPreset): Item[] {
           : gridSlots(targets.length)
 
   const movedStickers = new Map<string, StickerItem>()
+  const placement = new StickerPlacement(shapes)
+  for (const it of items) {
+    if (it.kind === 'sticker' && it.locked) placement.reserve(it)
+    if (it.kind === 'stroke') placement.reserveStroke(it)
+    if (it.kind === 'tip') {
+      const host = it.anchor && oldById.get(it.anchor)
+      if (!it.locked && host && host.kind === 'sticker' && !host.locked) continue
+      const { halfW, halfH } = estimateTipHalfSize(it)
+      placement.reserve({ ...it, w: halfW * 2, h: halfH * 2, scale: 1 })
+    }
+  }
 
   targets.forEach((st, i) => {
     const slot = slots[i]
     if (!slot) return
     const nextScale = fitScale(st.w, st.h, slot.maxW, slot.maxH)
-    movedStickers.set(st.id, clampStickerInBounds(st, slot.x, slot.y, nextScale, slot.rot))
+    movedStickers.set(st.id, placement.place({ ...st, x: slot.x, y: slot.y, scale: nextScale, rot: slot.rot }))
   })
 
   // 未锁定的装饰贴纸轻柔落到画面留白边角，不遮挡主贴纸中心
   accentDecos.forEach((deco, i) => {
     const spot = DECO_ACCENT_SPOTS[i % DECO_ACCENT_SPOTS.length]
     const nextScale = clamp(deco.scale, 0.72, 1.05)
-    movedStickers.set(deco.id, clampStickerInBounds(deco, spot.x, spot.y, nextScale, spot.rot))
+    movedStickers.set(deco.id, placement.place({ ...deco, ...spot, scale: nextScale }))
   })
 
   return items.map((it) => {
@@ -319,39 +304,28 @@ export function applyAutoLayout(items: Item[], preset: LayoutPreset): Item[] {
       const newHost = movedStickers.get(it.anchor)
       if (oldHost && oldHost.kind === 'sticker' && newHost) {
         const { halfW, halfH } = estimateTipHalfSize(it)
-        const hostHalfH = (newHost.h * newHost.scale) / 2
-        const oldDy = it.y - oldHost.y
-        const oldDx = it.x - oldHost.x
         const scaleRatio = newHost.scale / Math.max(0.1, oldHost.scale)
-
-        const preferAbove = oldDy < 0
-        const gap = 8
-        const belowY = newHost.y + hostHalfH + halfH + gap
-        const aboveY = newHost.y - hostHalfH - halfH - gap
-        const minY = Math.max(HEADER_SAFE_Y, HEADER_SAFE_Y + halfH)
-        const maxY = PAGE_H - 12 - halfH
-
-        let tipY: number
-        if (preferAbove) {
-          tipY = aboveY >= minY ? aboveY : clamp(belowY, minY, maxY)
-        } else {
-          tipY = belowY <= maxY ? belowY : clamp(aboveY, minY, maxY)
-        }
-
-        const rawX = newHost.x + clamp(oldDx * scaleRatio, -46, 46)
-        const minX = Math.min(PAGE_W / 2, halfW + 10)
-        const maxX = Math.max(PAGE_W / 2, PAGE_W - halfW - 10)
-        const tipX = clamp(rawX, minX, maxX)
-
-        return {
-          ...it,
-          x: round1(tipX),
-          y: round1(clamp(tipY, HEADER_SAFE_Y, PAGE_H - 12)),
-          rot: round1(clamp(newHost.rot * 0.35, -5, 5)),
-        }
+        const dx = clamp((it.x - oldHost.x) * scaleRatio, -46, 46)
+        const rot = round1(clamp(newHost.rot * 0.35, -5, 5))
+        const size = { w: halfW * 2, h: halfH * 2, scale: 1, rot }
+        const point = placement.placeTip(newHost, size, dx, it.y < oldHost.y)
+        return { ...it, ...point, rot }
       }
     }
 
     return it
   })
+}
+
+/** 新增批次只调整新贴纸。其他元素参与占用计算，不改变位置、锁定状态或层级。 */
+export function arrangeNewStickers(
+  existing: readonly Item[],
+  added: readonly StickerItem[],
+  shapes?: StickerShapes,
+): StickerItem[] {
+  if (!added.length) return []
+  const fixed = existing.map((it) => ({ ...it, locked: true }))
+  const preset = added.length > 6 ? 'grid' : 'scatter'
+  const laidOut = applyAutoLayout([...fixed, ...added], preset, shapes)
+  return laidOut.slice(fixed.length) as StickerItem[]
 }

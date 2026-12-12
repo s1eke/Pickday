@@ -420,6 +420,16 @@ describe('widget-sync pure state & V2 sticker-first selection builders', () => {
     expect(plan.state.assets).toEqual([])
     expect(plan.state.keepAssetKeys).toEqual([])
   })
+
+  it('does not invent mood or weather on unmarked days and standalone stickers', () => {
+    const today = '2026-11-28'
+    const page = makePage(today, [makeSticker({ imgId: 'today' })], { mood: 'unknown', weather: 'unknown' })
+    const study = buildWidgetSyncPlan({ pages: [page], today, privacyLocked: false, library: [makeMeta('today')] })
+    expect(study.state.recent7Days.at(-1)).toEqual({ date: today, recorded: true })
+    expect(study.state.todayCard).toMatchObject({ weather: 'unknown', mood: 'unknown' })
+    const gallery = buildWidgetSyncPlan({ pages: [], today, privacyLocked: false, library: [makeMeta('old')] })
+    expect(gallery.deckSlots[0].card).toMatchObject({ weather: 'unknown', mood: 'unknown' })
+  })
 })
 
 describe('V2 Sticker-First Deck, Collage, Library Enrichment & 14-Asset Budget', () => {

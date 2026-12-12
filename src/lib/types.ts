@@ -12,7 +12,7 @@ export const WEATHER_KEYS = [
   'foggy',
   'rainbow',
 ] as const
-export type WeatherKey = (typeof WEATHER_KEYS)[number]
+export type WeatherKey = (typeof WEATHER_KEYS)[number] | 'unknown'
 
 export const MOOD_KEYS = [
   'happy',
@@ -26,7 +26,7 @@ export const MOOD_KEYS = [
   'sick',
   'mindblown',
 ] as const
-export type MoodKey = (typeof MOOD_KEYS)[number]
+export type MoodKey = (typeof MOOD_KEYS)[number] | 'unknown'
 
 /** 手账页的逻辑尺寸（所有坐标都用这个单位，显示时整体缩放） */
 export const PAGE_W = 360
@@ -54,6 +54,7 @@ export interface StickerItem extends BaseItem {
   flipX?: boolean
   /** 评语：点开贴纸时显示在图片下面 */
   comment?: string
+  commentSource?: 'auto' | 'user'
   /** 是否为纯拼贴装饰贴纸（画布单击直接选中移动/旋转，不弹评语详情页） */
   decorative?: boolean
 }
@@ -98,6 +99,12 @@ export interface StickerMeta {
   w: number
   h: number
   label?: string
+  /** 旧记录可能没有来源，自动猜测不作为用户确认过的专属名字 */
+  labelSource?: 'auto' | 'confirmed'
+  capturedAt?: number
+  journalDate?: string
+  /** 含用户选择保留的本地编辑素材，供另存为新版本 */
+  editable?: boolean
   category?: string
   /** 主体视觉特征紧凑向量（Int8 Base64），用于个人贴纸记忆 k-NN 检索 */
   embed?: string

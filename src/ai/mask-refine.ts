@@ -888,7 +888,11 @@ export function planSecondPassCrop(
   const y0 = Math.max(0, Math.floor(subjectBox.y - pad))
   const x1 = Math.min(photoW, Math.ceil(subjectBox.x + subjectBox.w + pad))
   const y1 = Math.min(photoH, Math.ceil(subjectBox.y + subjectBox.h + pad))
-  return { x: x0, y: y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0) }
+  // Letterbox 按长边缩放。加上下文后若长边几乎没缩短，第二遍只会重复全图推理。
+  const w = x1 - x0
+  const h = y1 - y0
+  if (w <= 0 || h <= 0 || Math.max(w, h) * 1.12 >= Math.max(photoW, photoH)) return null
+  return { x: x0, y: y0, w, h }
 }
 
 /**
@@ -962,12 +966,14 @@ export function distanceTransform2D(seeds: Uint8Array, w: number, h: number): Ed
   const colNearY = new Int32Array(n)
   let anySeed = false
 
-  for (let x = 0; x < w; x++) {
-    let lastY = -1
-    for (let y = 0; y < h; y++) {
+  // 每列各保留一个最近的种子坐标，按行连续读取，避免在大图上反复跨行跳转。
+  const nearestRow = new Int32Array(w).fill(-1)
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
       const idx = y * w + x
+      const lastY = nearestRow[x]
       if (seeds[idx]) {
-        lastY = y
+        nearestRow[x] = y
         anySeed = true
         colDistSq[idx] = 0
         colNearY[idx] = y
@@ -980,11 +986,14 @@ export function distanceTransform2D(seeds: Uint8Array, w: number, h: number): Ed
         colNearY[idx] = -1
       }
     }
-    let nextY = -1
-    for (let y = h - 1; y >= 0; y--) {
+  }
+  nearestRow.fill(-1)
+  for (let y = h - 1; y >= 0; y--) {
+    for (let x = 0; x < w; x++) {
       const idx = y * w + x
+      const nextY = nearestRow[x]
       if (seeds[idx]) {
-        nextY = y
+        nearestRow[x] = y
       } else if (nextY >= 0) {
         const d = nextY - y
         const d2 = d * d
@@ -1161,14 +1170,19 @@ export function boxFilter2D(src: Float32Array, w: number, h: number, r: number, 
     }
   }
 
+  const columnSums = new Float64Array(w)
   for (let x = 0; x < w; x++) {
     let sum = horiz[x] * (r + 1)
     for (let y = 1; y <= r; y++) sum += horiz[(y < h ? y : h - 1) * w + x]
-    for (let y = 0; y < h; y++) {
-      out[y * w + x] = sum * invD
-      const addY = y + r + 1
-      const subY = y - r
-      sum += horiz[(addY < h ? addY : h - 1) * w + x] - horiz[(subY >= 0 ? subY : 0) * w + x]
+    columnSums[x] = sum
+  }
+  for (let y = 0; y < h; y++) {
+    const row = y * w
+    const add = Math.min(h - 1, y + r + 1) * w
+    const sub = Math.max(0, y - r) * w
+    for (let x = 0; x < w; x++) {
+      out[row + x] = columnSums[x] * invD
+      columnSums[x] += horiz[add + x] - horiz[sub + x]
     }
   }
   return out
@@ -1300,16 +1314,27 @@ function guidedFilterRgbCore(
     b0[i] = mp - aR * mr - aG * mg - aB * mb
   }
 
-  let meanAr = boxFilter2D(ar, sw, sh, sr, scratch)
-  let meanAg = boxFilter2D(ag, sw, sh, sr, scratch)
-  let meanAb = boxFilter2D(ab, sw, sh, sr, scratch)
-  let meanB = boxFilter2D(b0, sw, sh, sr, scratch)
+  const meanAr = boxFilter2D(ar, sw, sh, sr, scratch)
+  const meanAg = boxFilter2D(ag, sw, sh, sr, scratch)
+  const meanAb = boxFilter2D(ab, sw, sh, sr, scratch)
+  const meanB = boxFilter2D(b0, sw, sh, sr, scratch)
 
-  if (sub !== 1) {
-    meanAr = resizeFloatMaskSimple(meanAr, sw, sh, w, h)
-    meanAg = resizeFloatMaskSimple(meanAg, sw, sh, w, h)
-    meanAb = resizeFloatMaskSimple(meanAb, sw, sh, w, h)
-    meanB = resizeFloatMaskSimple(meanB, sw, sh, w, h)
+  // 只给未知边界采样引导系数，避免每轮分配和填充 4 张全尺寸浮点图。
+  function sample(src: Float32Array, i: number) {
+    if (sub === 1) return src[i]
+    const sx = Math.min(sw - 1, Math.max(0, (((i % w) + 0.5) / w) * sw - 0.5))
+    const sy = Math.min(sh - 1, Math.max(0, ((Math.floor(i / w) + 0.5) / h) * sh - 0.5))
+    const x0 = Math.floor(sx)
+    const y0 = Math.floor(sy)
+    const x1 = Math.min(x0 + 1, sw - 1)
+    const row0 = y0 * sw
+    const row1 = Math.min(y0 + 1, sh - 1) * sw
+    const wx = sx - x0
+    const wy = sy - y0
+    return Math.fround(
+      (src[row0 + x0] * (1 - wx) + src[row0 + x1] * wx) * (1 - wy) +
+      (src[row1 + x0] * (1 - wx) + src[row1 + x1] * wx) * wy,
+    )
   }
 
   const out = new Float32Array(n)
@@ -1329,7 +1354,7 @@ function guidedFilterRgbCore(
     const r = guideRgba[p] * inv255
     const g = guideRgba[p + 1] * inv255
     const b = guideRgba[p + 2] * inv255
-    const q = meanAr[i] * r + meanAg[i] * g + meanAb[i] * b + meanB[i]
+    const q = sample(meanAr, i) * r + sample(meanAg, i) * g + sample(meanAb, i) * b + sample(meanB, i)
     out[i] = q <= 0 ? 0 : q >= 1 ? 1 : q
   }
   return out
@@ -1935,12 +1960,19 @@ export function renderEdtStickerBorder(
   radiusPx: number,
   alphaIsU8?: boolean,
 ): Uint8ClampedArray {
-  const n = w * h
-  const out = new Uint8ClampedArray(n * 4)
-  if (n === 0) return out
+  return renderStickerBorderLayers(alpha, w, h, [radiusPx], alphaIsU8)[0]
+}
 
-  const isU8 = alphaIsU8 ?? (alpha instanceof Uint8Array)
-  const thresh = isU8 ? 115 : 0.45 // 0.45 * 255 = 114.75
+/** 奶油边的两层通常共用同一闭运算半径，只做一次距离变换。 */
+export function renderStickerBorderLayers(
+  alpha: Float32Array | Uint8Array,
+  w: number,
+  h: number,
+  radii: readonly number[],
+  alphaIsU8 = alpha instanceof Uint8Array,
+): Uint8ClampedArray[] {
+  const n = w * h
+  const thresh = alphaIsU8 ? 115 : 0.45 // 0.45 * 255 = 114.75
   const solid = new Uint8Array(n)
   let anySolid = false
   for (let i = 0; i < n; i++) {
@@ -1949,11 +1981,23 @@ export function renderEdtStickerBorder(
       anySolid = true
     }
   }
-  if (!anySolid) return out
+  if (!anySolid) return radii.map(() => new Uint8ClampedArray(n * 4))
+  let prevRadius = -1
+  let distSq: Float32Array
+  return radii.map((radius) => {
+    const r = Math.max(0.5, radius)
+    const closeR = Math.max(1, Math.min(3, Math.round(r * 0.16)))
+    if (closeR !== prevRadius) {
+      distSq = closedBorderDistances(solid, w, h, closeR)
+      prevRadius = closeR
+    }
+    return rasterizeBorder(distSq, r)
+  })
+}
 
-  const r = Math.max(0.5, radiusPx)
+function closedBorderDistances(solid: Uint8Array, w: number, h: number, closeR: number): Float32Array {
+  const n = w * h
   // 轻度形态学闭运算（先外扩 closeR 再内缩 closeR），抚平 1-3px 微小锯齿凹坑
-  const closeR = Math.max(1, Math.min(3, Math.round(r * 0.16)))
   let closed = solid
   if (closeR >= 1 && Math.min(w, h) > closeR * 2 + 2) {
     const edt1 = distanceTransform2D(solid, w, h)
@@ -1970,13 +2014,18 @@ export function renderEdtStickerBorder(
     }
   }
 
-  const edtFinal = distanceTransform2D(closed, w, h)
+  return distanceTransform2D(closed, w, h).distSq
+}
+
+function rasterizeBorder(distSq: Float32Array, r: number): Uint8ClampedArray {
+  const n = distSq.length
+  const out = new Uint8ClampedArray(n * 4)
   const rHi = r + 0.75
   const rLo = Math.max(0, r - 0.75)
   const invSpan = 1 / Math.max(0.5, rHi - rLo)
 
   for (let i = 0; i < n; i++) {
-    const d2 = edtFinal.distSq[i]
+    const d2 = distSq[i]
     if (d2 >= rHi * rHi) continue
     const dist = Math.sqrt(d2)
     let aa: number

@@ -5,6 +5,7 @@ import { resolveThing } from './comment'
 import type { Recognition, VibeKey } from './comment'
 import { encodeEmbedding, matchMemory } from './memory'
 import type { MemoryEntry } from './memory'
+import { hasPhotoDetail } from './photo-quality'
 import { inferTraits } from './taxonomy'
 import type { Category, Thing } from './taxonomy'
 import { resolveCategoryForLabel } from './zh-dict'
@@ -275,12 +276,14 @@ function rasterizeSquareCrop(photo: HTMLCanvasElement, sq: CropBox, size: number
   const ctx = c.getContext('2d', { willReadFrequently: true })!
   ctx.imageSmoothingQuality = 'high'
 
-  // 先用整张图极度缩小的柔和底色铺底，当 sq 边长略超原图短边时充当自然补边而绝不拉伸主体
-  ctx.fillStyle = '#e9e2d8'
-  ctx.fillRect(0, 0, size, size)
-  ctx.drawImage(photo, 0, 0, photo.width, photo.height, 0, 0, size, size)
-  const padBg = blurRgbaBuffer(ctx.getImageData(0, 0, size, size).data, size, size, 12, 2)
-  ctx.putImageData(new ImageData(new Uint8ClampedArray(padBg), size, size), 0, 0)
+  // 取景框完整落在原图内时不会露出背景，省去整张图的模糊和回读。
+  if (sq.x < 0 || sq.y < 0 || sq.x + sq.w > photo.width || sq.y + sq.h > photo.height) {
+    ctx.fillStyle = '#e9e2d8'
+    ctx.fillRect(0, 0, size, size)
+    ctx.drawImage(photo, 0, 0, photo.width, photo.height, 0, 0, size, size)
+    const padBg = blurRgbaBuffer(ctx.getImageData(0, 0, size, size).data, size, size, 12, 2)
+    ctx.putImageData(new ImageData(new Uint8ClampedArray(padBg), size, size), 0, 0)
+  }
 
   const sx0 = Math.max(0, sq.x)
   const sy0 = Math.max(0, sq.y)
@@ -358,11 +361,11 @@ function sampleCropAlpha(
  * - 当未找到独立前景 (ok === false)：
  *   - 采用居中大正方形 + 0.68x 黄金比例细节框 + 长轴互补框（绝不压扁变形，也无重复视角）
  */
-export function prepareRecognitionViews(
+function planRecognitionViews(
   photo: HTMLCanvasElement,
   subject: SubjectFocusInput,
-  size = VISION_INPUT_SIZE,
-): PreparedViews {
+  size: number,
+) {
   const W = photo.width
   const H = photo.height
 
@@ -377,19 +380,13 @@ export function prepareRecognitionViews(
     }
 
     const v1 = rgbaToClipTensor(tightRgba, size)
-    const v2 = flipTensorHorizontal(v1, size)
-    const v3 = rgbaToClipTensor(rasterizeSquareCrop(photo, wideBox, size), size)
-
-    const views = [v1, v2, v3]
-    const weights = [0.5, 0.25, 0.25]
-    const data = new Float32Array(views.length * v1.length)
-    views.forEach((v, i) => data.set(v, i * v.length))
-
     return {
-      data,
-      size,
-      count: 3,
-      weights,
+      first: v1,
+      extra: () => [
+        flipTensorHorizontal(v1, size),
+        rgbaToClipTensor(rasterizeSquareCrop(photo, wideBox, size), size),
+      ],
+      weights: [0.5, 0.25, 0.25],
       boxes: [tightBox, tightBox, wideBox],
     }
   }
@@ -401,9 +398,6 @@ export function prepareRecognitionViews(
   const goldenBox: CropBox = { x: (W - goldenSide) / 2, y: (H - goldenSide) / 2, w: goldenSide, h: goldenSide }
 
   const v1 = rgbaToClipTensor(rasterizeSquareCrop(photo, centerBox, size), size)
-  const v2 = rgbaToClipTensor(rasterizeSquareCrop(photo, goldenBox, size), size)
-
-  let v3: Float32Array
   let thirdBox: CropBox
   if (Math.abs(W - H) > short * 0.1) {
     // 长方形画面：取偏上/偏左的黄金分割位正方形，兼顾构图重心而不与正中框重复
@@ -411,24 +405,35 @@ export function prepareRecognitionViews(
       H > W
         ? { x: 0, y: Math.max(0, (H - short) * 0.2), w: short, h: short }
         : { x: Math.max(0, (W - short) * 0.2), y: 0, w: short, h: short }
-    v3 = rgbaToClipTensor(rasterizeSquareCrop(photo, thirdBox, size), size)
   } else {
     thirdBox = centerBox
-    v3 = flipTensorHorizontal(v1, size)
   }
-
-  const views = [v1, v2, v3]
-  const weights = [0.45, 0.3, 0.25]
-  const data = new Float32Array(views.length * v1.length)
-  views.forEach((v, i) => data.set(v, i * v.length))
-
   return {
-    data,
-    size,
-    count: 3,
-    weights,
+    first: v1,
+    extra: () => [
+      rgbaToClipTensor(rasterizeSquareCrop(photo, goldenBox, size), size),
+      thirdBox === centerBox
+        ? flipTensorHorizontal(v1, size)
+        : rgbaToClipTensor(rasterizeSquareCrop(photo, thirdBox, size), size),
+    ],
+    weights: [0.45, 0.3, 0.25],
     boxes: [centerBox, goldenBox, thirdBox],
   }
+}
+
+function packViews(views: Float32Array[]): Float32Array {
+  const data = new Float32Array(views.length * views[0].length)
+  views.forEach((view, i) => data.set(view, i * view.length))
+  return data
+}
+
+export function prepareRecognitionViews(
+  photo: HTMLCanvasElement,
+  subject: SubjectFocusInput,
+  size = VISION_INPUT_SIZE,
+): PreparedViews {
+  const { first, extra, weights, boxes } = planRecognitionViews(photo, subject, size)
+  return { data: packViews([first, ...extra()]), size, count: 3, weights, boxes }
 }
 
 function resolveZeroShotFromOutput(
@@ -447,8 +452,7 @@ function resolveZeroShotFromOutput(
 
 /**
  * 将零样本开放词表识别结果与用户个人贴纸库视觉记忆 k-NN 融合：
- * - 记忆库余弦相似度 >= 0.87：直接选用用户的个人专属命名（如自家猫「煤球」、常喝的「生椰拿铁」），标记 fromMemory = true
- * - 0.79 <= 相似度 < 0.87：插入候选芯片最前方供一键点选
+ * 确认过的名字达到阈值且明显领先才作为首选，其他命中仅作为候选。
  */
 export function fuseRecognition(
   rawOutput: VisionClassifyOutput | null,
@@ -529,12 +533,15 @@ export function fuseRecognition(
 
 export interface RecognizeOptions {
   library?: readonly MemoryEntry[]
-  /** 可选自定义分类调用器（供集成后传递 weights 或在单测里直接直连 cls-engine） */
+  mode?: 'adaptive' | 'single' | 'full'
+  signal?: AbortSignal
+  /** 补算时 count 为新增视角数，weights 也包含已完成的首视角。 */
   classifyRunner?: (
     data: Float32Array,
     size: number,
     count: number,
     weights: number[],
+    firstEmbed?: Float32Array,
   ) => Promise<VisionClassifyOutput>
 }
 
@@ -557,12 +564,38 @@ export async function recognizeSubject(
         ok: !(subjectOrBox.x === 0 && subjectOrBox.y === 0 && subjectOrBox.w === photo.width && subjectOrBox.h === photo.height),
       }
 
-  const views = prepareRecognitionViews(photo, subject, VISION_INPUT_SIZE)
-  const runner =
-    options.classifyRunner ??
-    ((data: Float32Array, size: number, count: number, weights: number[]) => classify(data, size, count, weights))
+  const { mode = 'adaptive', signal, library, classifyRunner: runner = classify } = options
+  signal?.throwIfAborted()
+  const detailed = hasPhotoDetail(photo)
+  // 低信息画面不向开放词表强行索取物品名称。曾明确命名的同类照片仍可找回。
+  const samples = detailed ? library : library?.filter((s) => s.labelSource === 'confirmed' && s.embed)
+  if (!detailed && !samples?.length) return { thing: null, candidates: [], vibe: null }
 
-  const rawOut = await runner(views.data, views.size, views.count, views.weights)
-  return fuseRecognition(rawOut, { library: options.library })
+  const size = VISION_INPUT_SIZE
+  if (detailed && mode === 'full') {
+    const views = prepareRecognitionViews(photo, subject, size)
+    const output = await runner(views.data, size, views.count, views.weights)
+    signal?.throwIfAborted()
+    return fuseRecognition(output, { library })
+  }
+
+  const plan = planRecognitionViews(photo, subject, size)
+  // Worker 会转移输入缓冲的所有权。只在可能需要镜像时保留原始张量。
+  const input = mode === 'adaptive' && detailed ? plan.first.slice() : plan.first
+  const primary = await runner(input, size, 1, [1])
+  signal?.throwIfAborted()
+  if (!detailed) {
+    return fuseRecognition({ ...primary, topConcepts: [], vibe: null, vibeScores: {} }, { library: samples })
+  }
+  const first = fuseRecognition(primary, { library })
+  const [best, second] = primary.topConcepts
+  const confident = first.thing && best?.prob >= 0.22 && (second?.prob ?? 0) < best.prob * 0.7
+  if (mode === 'single' || first.fromMemory || confident) return first
+
+  // 低置信或近似并列才额外编码两张。复用首张向量，无需第 4 次推理。
+  const extra = plan.extra()
+  const output = await runner(packViews(extra), size, extra.length, plan.weights, primary.embed)
+  signal?.throwIfAborted()
+  return fuseRecognition(output, { library })
 }
 

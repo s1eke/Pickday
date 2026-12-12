@@ -9,7 +9,7 @@ import { PAPERS, TIP_FONT, paperCss } from '../lib/tipstyle'
 import { PAGE_H, PAGE_W } from '../lib/types'
 import type { Page, StickerItem, StickerMeta, StrokeItem } from '../lib/types'
 import { Viewer } from './Viewer'
-import { StickerImg, TipView } from './common'
+import { StickerImg, TipView, toast } from './common'
 import { useClosing } from './fx'
 import './flipbook.css'
 import { Icon, MoodIcon, WeatherIcon } from './icons'
@@ -19,7 +19,7 @@ export interface FlipbookReaderProps {
   library: StickerMeta[]
   initialDate?: string
   onEditPage: (date: string) => void
-  onUpdateComment?: (date: string, itemId: string, comment: string) => Promise<void>
+  onUpdateComment?: (date: string, itemId: string, comment: string, source?: 'user' | 'auto') => Promise<void>
   onClose: () => void
 }
 
@@ -295,11 +295,19 @@ export function FlipbookReader({
   }, [currentPage, sortedPages])
 
   const handleViewerCommentChange = useCallback(
-    (comment: string) => {
+    (comment: string, source?: 'user' | 'auto') => {
       if (!onUpdateComment || !currentPage || !viewedSticker) return
       const key = `${currentPage.date}:${viewedSticker.id}`
       setCommentOverrides((prev) => ({ ...prev, [key]: comment }))
-      void onUpdateComment(currentPage.date, viewedSticker.id, comment)
+      void onUpdateComment(currentPage.date, viewedSticker.id, comment, source).catch(() => {
+        setCommentOverrides((prev) => {
+          if (prev[key] !== comment) return prev
+          const next = { ...prev }
+          delete next[key]
+          return next
+        })
+        toast('未能保存评语，请重试')
+      })
     },
     [onUpdateComment, currentPage, viewedSticker],
   )
@@ -400,10 +408,12 @@ export function FlipbookReader({
                         <span className="ph-date">{cnDate(currentPage.date)}</span>
                         <span className="ph-week">{weekday(currentPage.date)}</span>
                       </div>
-                      <div className="ph-mood" aria-label="天气与心情">
-                        <WeatherIcon value={currentPage.weather} size={20} />
-                        <MoodIcon value={currentPage.mood} size={20} />
-                      </div>
+                      {(currentPage.weather !== 'unknown' || currentPage.mood !== 'unknown') && (
+                        <div className="ph-mood" aria-label="天气与心情">
+                          {currentPage.weather !== 'unknown' && <WeatherIcon value={currentPage.weather} size={20} />}
+                          {currentPage.mood !== 'unknown' && <MoodIcon value={currentPage.mood} size={20} />}
+                        </div>
+                      )}
                       <i style={{ borderColor: ink }} />
                     </div>
 

@@ -3,8 +3,8 @@ import { useState } from 'react'
 import { CATEGORY_NAME } from '../../ai/taxonomy'
 import type { Category } from '../../ai/taxonomy'
 import type { StickerMeta } from '../../lib/types'
-import { Sheet, StickerImg } from '../common'
-import { cssVars } from '../fx'
+import { Sheet } from '../common'
+import { StickerGrid } from '../StickerGrid'
 import { Icon, ThingIcon } from '../icons'
 import { DECO_GROUP_LABELS, DECO_GROUP_ORDER, DecoGroupIcon, isDecoMeta } from '../Stickers'
 import type { DecoGroup, DecoMeta } from '../Stickers'
@@ -168,19 +168,7 @@ export function LibraryPickerSheet({ library, filter, onFilter, onPick, onClose 
               </div>
             </div>
           ) : (
-            <div className="lib-grid stk-editor-grid" key={activeFilter + ':' + normalizedQuery}>
-              {shown.map((s, i) => (
-                <button
-                  key={s.imgId}
-                  className="lib-cell stk-editor-cell"
-                  style={cssVars({ '--i': Math.min(i, 11) })}
-                  onClick={() => onPick(s)}
-                >
-                  <StickerImg imgId={s.imgId} />
-                  {s.label && <em>{s.label}</em>}
-                </button>
-              ))}
-            </div>
+            <StickerGrid key={activeFilter + ':' + normalizedQuery} items={shown} picker onPick={onPick} />
           )}
         </>
       )}

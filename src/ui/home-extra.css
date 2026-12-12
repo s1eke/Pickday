@@ -1,43 +1,3 @@
-/* 首页扩展样式：月报入口、随手翻一页/那年今日记忆卡、检索与筛选、分页加载、月报海报弹层 */
-
-/* ---------- 日历头部：本月总结按钮 ---------- */
-.cal-head.has-summary {
-  gap: 8px;
-}
-.cal-nav {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  min-width: 0;
-}
-.cal-nav b {
-  min-width: 96px;
-  text-align: center;
-  font-size: 15px;
-  white-space: nowrap;
-}
-.cal-head .cal-summary-btn {
-  width: auto;
-  height: 30px;
-  padding: 0 11px;
-  border-radius: 15px;
-  background: rgba(229, 143, 107, 0.14);
-  border: 1px solid rgba(229, 143, 107, 0.34);
-  color: #c2653f;
-  font-size: 12.5px;
-  font-weight: 700;
-  gap: 4px;
-  white-space: nowrap;
-  flex: none;
-  transition:
-    transform 0.2s var(--spring),
-    background-color 0.2s;
-}
-.cal-head .cal-summary-btn:active {
-  transform: scale(0.93);
-  background: rgba(229, 143, 107, 0.24);
-}
-
 /* ---------- 快捷操作条：翻阅手账本 / 时光合集 ---------- */
 .home-quick-bar {
   display: grid;
@@ -600,14 +560,6 @@
 }
 
 @media (max-width: 360px) {
-  .cal-nav b {
-    min-width: 84px;
-    font-size: 14px;
-  }
-  .cal-head .cal-summary-btn {
-    padding: 0 9px;
-    font-size: 12px;
-  }
   .home-quick-bar {
     gap: 8px;
   }
@@ -625,4 +577,400 @@
   .memory-card {
     padding: 10px 10px 10px 12px;
   }
+}
+
+/* 首页周历。日期一直可见，记录点与今日高亮不依赖用户填写心情。 */
+.journal-home .journal-masthead {
+  padding: 15px 18px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.journal-masthead .home-brand {
+  gap: 7px;
+}
+
+.journal-masthead h1 {
+  font-size: 23px;
+}
+
+.journal-streak,
+.journal-month-switch,
+.journal-month-nav > button,
+.journal-drafts button,
+.journal-today-title button,
+.journal-capture button,
+.journal-preview-caption {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.journal-streak {
+  gap: 2px;
+  padding: 3px 7px;
+  background: #fbe5d1;
+  color: #a24524;
+  border-radius: 14px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.journal-month-switch {
+  min-height: 40px;
+  font-size: 14px;
+  font-weight: 650;
+  color: #795844;
+  font-variant-numeric: tabular-nums;
+}
+
+.journal-month-switch svg {
+  transform: rotate(90deg);
+}
+
+.journal-month-switch[aria-expanded='true'] svg {
+  transform: rotate(-90deg);
+}
+
+.journal-calendar {
+  margin: 0 15px;
+  padding: 5px 2px;
+}
+
+.journal-calendar.expanded {
+  background: var(--card);
+  box-shadow: 0 1px 4px #69462712;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 5px 8px 10px;
+}
+
+.journal-month-nav {
+  display: flex;
+  align-items: center;
+  margin: 0 2px 6px;
+}
+
+.journal-month-nav > button {
+  min-width: 38px;
+  height: 38px;
+  color: #735640;
+  font-size: 13px;
+}
+
+.journal-month-nav > button:disabled {
+  color: #ad9b8b;
+}
+
+.journal-month-nav .journal-month-poster {
+  margin-left: auto;
+  padding: 0 10px;
+  border-radius: 18px;
+  background: #fce5d6;
+  color: #984423;
+  font-weight: 650;
+}
+
+.journal-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.journal-weekday {
+  font-size: 11px;
+  font-weight: 500;
+  color: #806a59;
+  padding-bottom: 1px;
+}
+
+.journal-day {
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: 2px 0;
+  font-size: 15px;
+  font-weight: 550;
+}
+
+.journal-day > span {
+  position: relative;
+  width: min(100%, 37px);
+  line-height: 37px;
+  border-radius: 50%;
+}
+
+.journal-day.adjacent {
+  color: #957c6b;
+}
+
+.journal-day:disabled {
+  opacity: 0.4;
+}
+
+.journal-day[aria-current] > span {
+  background: #b75532;
+  color: #fff;
+  font-weight: 750;
+  box-shadow: 0 2px 5px #a9472130;
+}
+
+.journal-day.written > span::after {
+  position: absolute;
+  bottom: 2px;
+  left: calc(50% - 2px);
+  width: 4px;
+  height: 4px;
+  content: '';
+  background: #b75532;
+  border-radius: 50%;
+}
+
+.journal-day.written[aria-current] > span::after {
+  background: #fff4d7;
+}
+
+.journal-drafts {
+  margin: 6px 0;
+  padding: 0 16px;
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scroll-padding: 16px;
+  scrollbar-width: none;
+}
+
+.journal-drafts button {
+  flex: 1 0 auto;
+  gap: 9px;
+  padding: 11px 14px;
+  color: #805529;
+  background: #ffebc4;
+  border-radius: 12px;
+  scroll-snap-align: start;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.journal-drafts span {
+  flex: 1;
+  text-align: left;
+}
+
+/* 今日实页保持 3:5 比例，纸张边缘和阴影放在内容外部。 */
+.journal-today {
+  margin: 0 16px 16px;
+}
+
+.journal-today-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 2px 3px 9px;
+}
+
+.journal-today-title h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 750;
+}
+
+.journal-today-title button {
+  min-height: 38px;
+  color: #98482e;
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.journal-open-page {
+  display: block;
+  width: 100%;
+}
+
+.journal-preview {
+  display: grid;
+  place-items: center;
+  padding: 15px 0 18px;
+  isolation: isolate;
+  border-radius: 18px;
+  background:
+    radial-gradient(#bfa57a3b 0.8px, transparent 0.8px) 0 0 / 12px 12px,
+    linear-gradient(140deg, #f3e4c9, #f5ead8 50%, #f0debf);
+}
+
+.journal-preview-paper {
+  display: grid;
+  place-items: center;
+  width: min(84%, clamp(168px, 43vh * 0.6, 255px));
+  aspect-ratio: 3 / 5;
+  background: #fffcf5;
+  color: #967358;
+  border-radius: 3px 8px 8px 3px;
+  box-shadow: 1px 2px 0 #f5eee4, 2px 4px 0 #d6c7b2, 4px 6px 0 #fffbf1, 3px 9px 17px #704b2a40;
+}
+
+.journal-preview-paper img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: inherit;
+}
+
+.journal-preview-caption {
+  margin-top: 10px;
+  color: #785c47;
+  font-size: 12px;
+}
+
+/* 空白页的拼贴示例只取本地贴纸包里的纸质素材。 */
+.today-sample {
+  display: block;
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  aspect-ratio: 1.2;
+  overflow: hidden;
+  background:
+    linear-gradient(90deg, #ecaba72e 1px, transparent 1px) 8% 0 / 100% 100%,
+    linear-gradient(#987b550e 1px, transparent 1px) center / 18px 18px,
+    linear-gradient(90deg, #987b550e 1px, transparent 1px) center / 18px 18px,
+    #fffdf6;
+  border: 1px solid #e7d7c4;
+  border-radius: 6px 15px 15px 6px;
+  box-shadow: 1px 2px 0 #fffdf8, 1px 3px 0 #e5d8c6, 3px 5px 0 #fffaef, 2px 7px 13px #754e2d22;
+}
+
+.today-sample::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 2%;
+  width: 5px;
+  background: radial-gradient(circle, #bca488 2px, transparent 2.5px) 0 0 / 5px 8.333%;
+}
+
+.sample-flag {
+  position: absolute;
+  left: 8%;
+  top: 8%;
+  padding: 2px 8px;
+  background: #f5e8d8;
+  color: #78543e;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.today-sample > img {
+  display: block;
+  position: absolute;
+  height: auto;
+  filter: drop-shadow(1px 3px 2px #643e231c);
+}
+
+.sample-daisy {
+  width: 44%;
+  bottom: 4%;
+  left: 5%;
+  transform: rotate(-17deg);
+}
+
+.sample-sun {
+  width: 19%;
+  top: 6%;
+  right: 7%;
+  transform: rotate(10deg);
+}
+
+.sample-ticket {
+  width: 44%;
+  right: 10%;
+  bottom: 10%;
+  transform: rotate(-8deg);
+}
+
+.sample-tape {
+  width: 19%;
+  left: 54%;
+  bottom: 28%;
+  transform: rotate(11deg);
+  z-index: 1;
+}
+
+.sample-stars {
+  width: 13%;
+  top: 9%;
+  left: 33%;
+  transform: rotate(11deg);
+}
+
+.sample-note {
+  position: absolute;
+  left: 44%;
+  top: 28%;
+  transform: rotate(-3deg);
+  color: #66462f;
+  text-align: left;
+  font: 600 clamp(14px, 4.4vw, 22px)/1.7 'LXGW WenKai Screen', 'Kaiti SC', KaiTi, var(--font);
+  letter-spacing: 0.03em;
+}
+
+.sample-note small {
+  display: block;
+  margin-bottom: 3%;
+  color: #a1532e;
+  font: 600 clamp(10px, 3vw, 14px)/1.3 var(--font);
+}
+
+.journal-capture {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.journal-capture button {
+  min-height: 48px;
+  border-radius: 16px;
+  background: var(--card);
+  border: 1px solid #ddc9b2;
+  font-weight: 650;
+  font-size: 15px;
+  color: #694531;
+}
+
+.journal-capture button.journal-camera {
+  background: #b95430;
+  color: white;
+  border-color: transparent;
+  box-shadow: 0 3px 7px #a74e2126;
+}
+
+.journal-capture button:active {
+  transform: scale(0.97);
+}
+
+.journal-capture-hint {
+  font-size: 12px;
+  text-align: center;
+  color: #7f6956;
+  margin: 10px 0 0;
+}
+
+@media (max-width: 360px) {
+  .journal-masthead .home-brand { gap: 4px; }
+  .journal-streak { font-size: 11px; padding: 2px 4px; }
+  .journal-month-switch { font-size: 12px; gap: 3px; }
+}
+
+@media (max-height: 540px) and (orientation: landscape) {
+  .journal-home .journal-masthead { padding-block: 4px; }
+  .journal-home .journal-calendar:not(.expanded) { padding-block: 0; }
+  .journal-today-title { margin-bottom: 4px; }
+  .today-sample { max-width: 290px; margin-inline: auto; }
+  .sample-note { font-size: 13px; }
+  .sample-note small { font-size: 10px; }
 }

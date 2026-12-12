@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { getBuiltinImageUrl, isBuiltinId } from './builtins'
 import { getImage } from './store'
+import { loadThumbnail, thumbnailSize, type ImageSize } from './sticker-thumbnail'
 
 export const MAX_IMAGE_CACHE_ENTRIES = 100
 
@@ -12,190 +13,185 @@ export interface ImageCacheStats {
   evictedCount: number
 }
 
-// imgId -> objectURL / assetURL，按最近使用顺序（Map 插入序，末尾最新）维护有界 LRU
-const urlCache = new Map<string, Promise<string | null>>()
-const elCache = new Map<string, Promise<HTMLImageElement | null>>()
+interface UrlEntry {
+  url: Promise<string | null>
+  users: number
+}
 
+// 正在显示或解码的 URL 由使用者持有。只有最后一个使用者释放后才进入闲置 LRU。
+// 同一 ID 的预览图和原图分开缓存，内置资源无需回收。
+const active = new Map<string, UrlEntry>()
+const idle = new Map<string, UrlEntry>()
+const builtin = new Map<string, Promise<string | null>>()
+const elCache = new Map<string, Promise<HTMLImageElement | null>>()
 let maxCacheEntries = MAX_IMAGE_CACHE_ENTRIES
 let evictedCount = 0
 
-function touchEntry<V>(cache: Map<string, V>, id: string): V | undefined {
-  const existing = cache.get(id)
-  if (existing !== undefined) {
-    cache.delete(id)
-    cache.set(id, existing)
-  }
-  return existing
+function revoke(entry: UrlEntry): void {
+  void entry.url.then((url) => {
+    if (url?.startsWith('blob:')) URL.revokeObjectURL(url)
+  })
 }
 
-function revokePendingUrl(id: string, pending: Promise<string | null> | undefined): void {
-  if (!pending || isBuiltinId(id)) return
-  pending
-    .then((url) => {
-      if (url && url.startsWith('blob:')) {
-        URL.revokeObjectURL(url)
-      }
-    })
-    .catch(() => undefined)
-}
-
-function countNonBuiltin(cache: Map<string, unknown>): number {
-  let count = 0
-  for (const key of cache.keys()) {
-    if (!isBuiltinId(key)) count++
-  }
-  return count
-}
-
-function evictOldestNonBuiltinUrl(): boolean {
-  for (const [key, pending] of urlCache.entries()) {
-    if (isBuiltinId(key)) continue
-    urlCache.delete(key)
-    elCache.delete(key)
+function trimCaches(): void {
+  while (idle.size > maxCacheEntries) {
+    const first = idle.entries().next().value
+    if (!first) break
+    idle.delete(first[0])
+    revoke(first[1])
     evictedCount++
-    revokePendingUrl(key, pending)
-    return true
   }
-  return false
-}
-
-function evictOldestNonBuiltinEl(): boolean {
-  for (const key of elCache.keys()) {
-    if (isBuiltinId(key)) continue
-    elCache.delete(key)
-    return true
-  }
-  return false
-}
-
-function enforceUrlCacheLimit(): void {
-  let nonBuiltin = countNonBuiltin(urlCache)
-  while (nonBuiltin > maxCacheEntries) {
-    if (!evictOldestNonBuiltinUrl()) break
-    nonBuiltin--
+  // 导出使用的是解码后的全尺寸图片，避免让它们占满预览图的缓存预算。
+  while (elCache.size > Math.min(12, maxCacheEntries)) {
+    const id = elCache.keys().next().value
+    if (id === undefined) break
+    elCache.delete(id)
   }
 }
 
-function enforceElCacheLimit(): void {
-  let nonBuiltin = countNonBuiltin(elCache)
-  while (nonBuiltin > maxCacheEntries) {
-    if (!evictOldestNonBuiltinEl()) break
-    nonBuiltin--
-  }
-}
-
-/** 调整图片 LRU 缓存上限（用于测试或按设备内存调优），超出部分会立即淘汰最久未用项 */
 export function configureImageCacheLimit(limit: number): void {
-  if (!Number.isFinite(limit) || limit < 1) {
-    maxCacheEntries = 1
-  } else {
-    maxCacheEntries = Math.floor(limit)
-  }
-  enforceUrlCacheLimit()
-  enforceElCacheLimit()
+  maxCacheEntries = Number.isFinite(limit) ? Math.max(1, Math.floor(limit)) : 1
+  trimCaches()
 }
 
-/** 读取当前图片缓存统计（便于诊断与单元测试） */
 export function getImageCacheStats(): ImageCacheStats {
+  const nonBuiltinEntries = idle.size + active.size
   return {
     maxEntries: maxCacheEntries,
-    urlEntries: urlCache.size,
+    urlEntries: nonBuiltinEntries + builtin.size,
     elEntries: elCache.size,
-    nonBuiltinEntries: countNonBuiltin(urlCache),
+    nonBuiltinEntries,
     evictedCount,
   }
 }
 
-export function imageUrl(id: string): Promise<string | null> {
-  const cached = touchEntry(urlCache, id)
-  if (cached) return cached
-
-  let p: Promise<string | null>
-  if (isBuiltinId(id)) {
-    p = Promise.resolve(getBuiltinImageUrl(id))
-  } else {
-    p = getImage(id)
-      .then((b) => (b ? URL.createObjectURL(b) : null))
-      .catch(() => {
-        if (urlCache.get(id) === p) urlCache.delete(id)
-        return null
-      })
-  }
-  urlCache.set(id, p)
-  if (!isBuiltinId(id)) {
-    enforceUrlCacheLimit()
-  }
-  return p
+interface ImageLease {
+  url: Promise<string | null>
+  release: () => void
 }
 
-/** 刚生成的图片直接登记，省一次读库 */
+/** 持有图片直到组件卸载或解码完成。释放幂等，旧版本的释放不会影响同名新图片。 */
+export function acquireImageUrl(id: string, thumbnail?: ImageSize): ImageLease {
+  if (isBuiltinId(id)) {
+    const url = builtin.get(id) ?? Promise.resolve(getBuiltinImageUrl(id))
+    builtin.set(id, url)
+    return { url, release: () => {} }
+  }
+  const size = thumbnailSize(thumbnail)
+  const key = (size ? 'thumb:' : 'full:') + id
+  let entry = active.get(key) ?? idle.get(key)
+  if (!entry) {
+    const source = size
+      ? loadThumbnail(() => getImage(id), size, () => !entry || entry.users > 0)
+      : getImage(id)
+    const url = source.then((blob) => (blob ? URL.createObjectURL(blob) : null)).catch(() => null)
+    entry = { url, users: 0 }
+    // 读取失败或排队期间已被取消，允许下一次挂载重试。
+    void url.then((result) => {
+      if (result) return
+      if (idle.get(key) === entry) idle.delete(key)
+      if (active.get(key) === entry) active.delete(key)
+    })
+  }
+  idle.delete(key)
+  active.set(key, entry)
+  entry.users++
+  let released = false
+  return {
+    url: entry.url,
+    release() {
+      if (released) return
+      released = true
+      if (--entry.users > 0) return
+      if (active.get(key) !== entry) {
+        revoke(entry)
+        return
+      }
+      active.delete(key)
+      idle.set(key, entry)
+      trimCaches()
+    },
+  }
+}
+
+/** 一次性读缓存。需要在 DOM 中持有 URL 时应使用 useImageUrl 或 acquireImageUrl。 */
+export function imageUrl(id: string): Promise<string | null> {
+  const lease = acquireImageUrl(id)
+  lease.release()
+  return lease.url
+}
+
 export function primeImageUrl(id: string, blob: Blob): void {
   evictImageUrl(id)
   if (isBuiltinId(id)) {
-    urlCache.set(id, Promise.resolve(getBuiltinImageUrl(id)))
+    builtin.set(id, Promise.resolve(getBuiltinImageUrl(id)))
     return
   }
-  urlCache.set(id, Promise.resolve(URL.createObjectURL(blob)))
-  enforceUrlCacheLimit()
+  idle.set('full:' + id, { url: Promise.resolve(URL.createObjectURL(blob)), users: 0 })
+  trimCaches()
 }
 
-/** 释放已缓存的 ObjectURL 并从内存缓存移除，避免删图后内存泄漏 */
+/** 删除或替换图片时失效两种尺寸。仍被引用的旧 URL 由最后一个使用者回收。 */
 export function evictImageUrl(id: string): void {
   if (!id) return
-  const pending = urlCache.get(id)
-  urlCache.delete(id)
+  builtin.delete(id)
   elCache.delete(id)
-  revokePendingUrl(id, pending)
+  for (const key of ['full:' + id, 'thumb:' + id]) {
+    active.delete(key)
+    const entry = idle.get(key)
+    if (!entry) continue
+    idle.delete(key)
+    revoke(entry)
+  }
 }
 
-export function useImageUrl(id: string | undefined): string | null {
-  const [url, setUrl] = useState<string | null>(() => (id && isBuiltinId(id) ? getBuiltinImageUrl(id) : null))
+export function useImageUrl(id: string | undefined, thumbnail?: ImageSize): string | null {
+  const [image, setImage] = useState<{ key: string; url: string | null } | null>(null)
+  const w = thumbnail?.w
+  const h = thumbnail?.h
+  const key = `${id}@${w}x${h}`
   useEffect(() => {
-    let alive = true
-    if (!id) {
-      setUrl(null)
+    if (!id || isBuiltinId(id)) {
+      setImage(null)
       return
     }
-    if (isBuiltinId(id)) {
-      const builtinUrl = getBuiltinImageUrl(id)
-      urlCache.delete(id)
-      urlCache.set(id, Promise.resolve(builtinUrl))
-      setUrl(builtinUrl)
-      return
-    }
-    setUrl(null)
-    imageUrl(id).then((u) => alive && setUrl(u))
+    const lease = acquireImageUrl(id, w && h ? { w, h } : undefined)
+    let mounted = true
+    void lease.url.then((url) => {
+      if (mounted) setImage({ key, url })
+    })
     return () => {
-      alive = false
+      mounted = false
+      lease.release()
     }
-  }, [id])
-  return url
+  }, [id, w, h, key])
+  if (!id) return null
+  if (isBuiltinId(id)) return getBuiltinImageUrl(id)
+  return image?.key === key ? image.url : null
 }
 
-/** 给 canvas 导出用的已解码图片 */
+/** 给 canvas 导出用的已解码图片。即使并行导出超过缓存容量也要等 onload 后才能释放 URL。 */
 export function imageElement(id: string): Promise<HTMLImageElement | null> {
-  const cached = touchEntry(elCache, id)
+  const cached = elCache.get(id)
   if (cached) {
-    touchEntry(urlCache, id)
+    elCache.delete(id)
+    elCache.set(id, cached)
     return cached
   }
-
-  const p = imageUrl(id).then(
-    (url) =>
-      new Promise<HTMLImageElement | null>((resolve) => {
-        if (!url) return resolve(null)
-        const img = new Image()
-        img.onload = () => resolve(img)
-        img.onerror = () => {
-          if (elCache.get(id) === p) elCache.delete(id)
-          resolve(null)
-        }
-        img.src = url
-      }),
-  )
-  elCache.set(id, p)
-  if (!isBuiltinId(id)) {
-    enforceElCacheLimit()
-  }
-  return p
+  const lease = acquireImageUrl(id)
+  const decoded = lease.url.then((url) => {
+    if (!url) return null
+    return new Promise<HTMLImageElement | null>((resolve) => {
+      const img = new Image()
+      img.onload = () => resolve(img)
+      img.onerror = () => resolve(null)
+      img.src = url
+    })
+  }).finally(lease.release)
+  elCache.set(id, decoded)
+  trimCaches()
+  void decoded.then((img) => {
+    if (!img && elCache.get(id) === decoded) elCache.delete(id)
+  })
+  return decoded
 }

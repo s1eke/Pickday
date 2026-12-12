@@ -9,9 +9,11 @@ import {
   fillLetterboxPaddingRgba,
   letterboxCropRgba,
   measureMaskBounds,
+  planSecondPassCrop,
   refineCutoutGlobal,
   refineMaskLocalROI,
   renderEdtStickerBorder,
+  renderStickerBorderLayers,
   rgbaToNchwTensor,
   scaleBoxToPhoto,
   unpadLetterboxMask,
@@ -83,6 +85,20 @@ function makeSyntheticScene(w: number, h: number) {
 }
 
 describe('mask-refine geometry, letterbox, bounds, and quality evaluation', () => {
+  it('matches independent borders for shared and different morphological radii', () => {
+    const alpha = Uint8Array.from({ length: 40 * 40 }, (_, i) => i % 40 < 20 ? 255 : 0)
+    const radii = [19, 21.6, 5]
+    const layers = renderStickerBorderLayers(alpha, 40, 40, radii)
+    layers.forEach((layer, i) => {
+      expect(layer).toEqual(renderEdtStickerBorder(alpha, 40, 40, radii[i]))
+    })
+  })
+  it('skips duplicate or negligible second passes but zooms into small subjects', () => {
+    expect(planSecondPassCrop(1280, 960, { x: 140, y: 120, w: 1000, h: 720 }, 0.5)).toBeNull()
+    expect(planSecondPassCrop(1280, 960, { x: 200, y: 180, w: 870, h: 620 }, 0.42)).toBeNull()
+    expect(planSecondPassCrop(1280, 960, { x: 100, y: 200, w: 100, h: 80 }, 0.005))
+      .toEqual({ x: 78, y: 178, w: 144, h: 124 })
+  })
   it('computes aspect-preserving mask dimensions without upscaling small inputs', () => {
     expect(computeMaskDims(1600, 800, 768)).toEqual({ maskW: 768, maskH: 384 })
     expect(computeMaskDims(600, 1200, 768)).toEqual({ maskW: 384, maskH: 768 })

@@ -7,10 +7,12 @@ import type { Category, Thing } from '../ai/taxonomy'
 import { useBack } from '../lib/backstack'
 import { cnDate } from '../lib/dates'
 import { shareFile } from '../lib/platform'
+import { confirmedSubject, stickerFootprints } from '../lib/sticker-subject'
 import { getImage, removeFromLibrary } from '../lib/store'
 import { TIP_FONT } from '../lib/tipstyle'
 import type { Page, StickerMeta } from '../lib/types'
 import { StickerImg, toast } from './common'
+import { BuiltinSpark, StickerGrid } from './StickerGrid'
 import { TypeText, cssVars, flash, spin, useClosing, useTilt } from './fx'
 import { Icon, ThingIcon } from './icons'
 import './stickers.css'
@@ -53,21 +55,6 @@ interface Props {
   onCapture: () => void
   onOpenPage?: (date: string) => void
   onUpdateSticker?: (imgId: string, patch: StickerMetaPatch) => Promise<void>
-}
-
-function BuiltinSpark({ size = 13 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <path
-        d="M8 1.4L9.65 6.35L14.6 8L9.65 9.65L8 14.6L6.35 9.65L1.4 8L6.35 6.35L8 1.4Z"
-        fill="#f5b855"
-        stroke="#4a382c"
-        strokeWidth="1.05"
-        strokeLinejoin="round"
-      />
-      <circle cx="8" cy="8" r="1.1" fill="#fffaf2" />
-    </svg>
-  )
 }
 
 export function DecoGroupIcon({ group, size = 14 }: { group: DecoGroup; size?: number }): JSX.Element {
@@ -165,7 +152,6 @@ interface MemorySubjectGroup {
   key: string
   label: string
   category: Category
-  stickers: StickerMeta[]
   representative: StickerMeta
   dates: string[]
   months: string[]
@@ -181,7 +167,11 @@ function formatMonthChips(dates: string[], stickers: StickerMeta[]): string[] {
   }
   if (ymSet.size === 0) {
     for (const s of stickers) {
-      const dt = new Date(s.createdAt)
+      if (s.journalDate) {
+        ymSet.add(s.journalDate.slice(0, 7))
+        continue
+      }
+      const dt = new Date(s.capturedAt ?? s.createdAt)
       ymSet.add(`${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`)
     }
   }
@@ -192,6 +182,28 @@ function formatMonthChips(dates: string[], stickers: StickerMeta[]): string[] {
     const [y, mo] = ym.split('-')
     return multiYear ? `${y.slice(2)}年${Number(mo)}月` : `${Number(mo)}月`
   })
+}
+
+function MemoryThumb({ sticker, onOpen }: { sticker: StickerMeta; onOpen: (s: StickerMeta) => void }) {
+  const button = useRef<HTMLButtonElement>(null)
+  const [visible, setVisible] = useState(typeof IntersectionObserver === 'undefined')
+  useEffect(() => {
+    if (!button.current || typeof IntersectionObserver === 'undefined') return
+    const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), { rootMargin: '240px' })
+    observer.observe(button.current)
+    return () => observer.disconnect()
+  }, [])
+  return (
+    <button
+      ref={button}
+      type="button"
+      className="stk-mem-thumb"
+      onClick={() => onOpen(sticker)}
+      aria-label={`查看 ${sticker.label} 贴纸详情`}
+    >
+      {visible && <StickerImg imgId={sticker.imgId} thumbnail={sticker} />}
+    </button>
+  )
 }
 
 function resolveStickerThing(s: StickerMeta, library: StickerMeta[]): Thing | null {
@@ -295,8 +307,15 @@ export function Stickers({ library, pages, onChange, onUse, onCapture, onOpenPag
 
   // 常客图鉴聚合：按归一化主题名汇总自拍贴纸、出镜次数、活跃月份和可点击跳转日期
   const memoryGroups = useMemo<MemorySubjectGroup[]>(() => {
-    const userStickers = library.filter((s) => !isBuiltinMeta(s))
-    if (userStickers.length === 0) return []
+    const byKey = new Map<string, StickerMeta[]>()
+    for (const s of library) {
+      const key = confirmedSubject(s)
+      if (!key) continue
+      const arr = byKey.get(key)
+      if (arr) arr.push(s)
+      else byKey.set(key, [s])
+    }
+    if (!byKey.size) return []
 
     // 预建 imgId -> 出镜日期列表索引
     const datesByImg = new Map<string, Set<string>>()
@@ -313,19 +332,9 @@ export function Stickers({ library, pages, onChange, onUse, onCapture, onOpenPag
       }
     }
 
-    const byKey = new Map<string, StickerMeta[]>()
-    for (const s of userStickers) {
-      const cleanLabel = s.label?.trim()
-      if (!cleanLabel) continue
-      const key = cleanLabel.toLowerCase()
-      const arr = byKey.get(key)
-      if (arr) arr.push(s)
-      else byKey.set(key, [s])
-    }
-
     const groups: MemorySubjectGroup[] = []
     for (const [key, list] of byKey) {
-      list.sort((a, b) => b.createdAt - a.createdAt)
+      list.sort((a, b) => (b.capturedAt ?? b.createdAt) - (a.capturedAt ?? a.createdAt))
       const rep = list[0]
       const dateSet = new Set<string>()
       const catScore = new Map<Category, number>()
@@ -344,12 +353,11 @@ export function Stickers({ library, pages, onChange, onUse, onCapture, onOpenPag
         key,
         label: rep.label!.trim(),
         category: topCat,
-        stickers: list,
         representative: rep,
         dates,
         months: formatMonthChips(dates, list),
         totalCount,
-        latestTs: rep.createdAt,
+        latestTs: rep.capturedAt ?? rep.createdAt,
       })
     }
 
@@ -567,7 +575,7 @@ export function Stickers({ library, pages, onChange, onUse, onCapture, onOpenPag
                 <span>
                   {normalizedQuery
                     ? '换个关键词试试，或清空搜索看看全部主题'
-                    : '给拍下的日常贴纸起个名字，同一样常客拍到 2 次就会自动归档到这里'}
+                    : '点开贴纸，编辑并保存名称。确认过的名字才会收进图鉴。'}
                 </span>
                 {normalizedQuery && (
                   <div className="stk-empty-actions">
@@ -585,7 +593,7 @@ export function Stickers({ library, pages, onChange, onUse, onCapture, onOpenPag
                   </span>
                   <p>
                     {showingMemoryPreview
-                      ? '同一主题拍到或贴满 2 次将解锁「常客」勋章，先看看你最近的日常主角'
+                      ? '确认同名的两张贴纸，或把一张贴纸用在两天的手账里，就能点亮常客。'
                       : `已点亮 ${frequentMemoryList.length} 位日常常客，点日期可直达对应手账页`}
                   </p>
                 </div>
@@ -596,15 +604,7 @@ export function Stickers({ library, pages, onChange, onUse, onCapture, onOpenPag
                     className="stk-mem-card"
                     style={cssVars({ '--i': Math.min(idx, 12) })}
                   >
-                    <button
-                      type="button"
-                      className="stk-mem-thumb"
-                      onClick={() => setCur(g.representative)}
-                      title={`查看「${g.label}」贴纸详情`}
-                      aria-label={`查看 ${g.label} 贴纸详情`}
-                    >
-                      <StickerImg imgId={g.representative.imgId} />
-                    </button>
+                    <MemoryThumb sticker={g.representative} onOpen={setCur} />
                     <div className="stk-mem-body">
                       <div className="stk-mem-head">
                         <span className="stk-mem-name">
@@ -683,29 +683,11 @@ export function Stickers({ library, pages, onChange, onUse, onCapture, onOpenPag
               </div>
             </div>
           ) : (
-            <div className="lib-grid page stk-grid" key={activeSource + ':' + activeFilter}>
-              {shown.map((s, i) => {
-                const deco = isDecoMeta(s)
-                return (
-                  <button
-                    key={s.imgId}
-                    className={'lib-cell stk-cell' + (deco ? ' is-builtin' : ' is-user')}
-                    style={cssVars({ '--i': Math.min(i, 15) })}
-                    onClick={() => setCur(s)}
-                  >
-                    {deco && (
-                      <span className="stk-cell-spark" title="装饰贴纸">
-                        <BuiltinSpark />
-                      </span>
-                    )}
-                    <div className="stk-cell-art">
-                      <StickerImg imgId={s.imgId} />
-                    </div>
-                    {s.label && <em className="stk-cell-tag">{s.label}</em>}
-                  </button>
-                )
-              })}
-            </div>
+            <StickerGrid
+              key={activeSource + ':' + activeFilter + ':' + normalizedQuery}
+              items={shown}
+              onPick={setCur}
+            />
           )}
         </>
       )}
@@ -731,7 +713,7 @@ export function Stickers({ library, pages, onChange, onUse, onCapture, onOpenPag
               if (!prev || prev.imgId !== imgId) return prev
               return {
                 ...prev,
-                ...('label' in patch ? { label: patch.label } : {}),
+                ...('label' in patch ? { label: patch.label, labelSource: patch.label ? 'confirmed' as const : undefined } : {}),
                 ...('category' in patch ? { category: patch.category } : {}),
                 ...('decorative' in patch ? { decorative: patch.decorative } : {}),
               }
@@ -928,31 +910,16 @@ function UserStickerPreviewModal({
       setCurCategory(nextCat)
       setMetaEditing(false)
       onChange()
-      toast('已更新贴纸名称，下次拍照会自动记住')
+      toast(nextLabel ? '名称已确认' : '已清除名称')
     } finally {
       setSavingMeta(false)
     }
   }
 
-  const footprintDates = useMemo(() => {
-    if (!pages || pages.length === 0) return []
-    const targetLabel = effectiveSticker.label?.trim()
-    const matchedIds = new Set<string>([effectiveSticker.imgId])
-    if (targetLabel) {
-      for (const s of library) {
-        if (s.label?.trim() === targetLabel) {
-          matchedIds.add(s.imgId)
-        }
-      }
-    }
-    const seen = new Set<string>()
-    for (const p of pages) {
-      if (!p?.date || seen.has(p.date)) continue
-      const hit = p.items.some((it) => it.kind === 'sticker' && matchedIds.has(it.imgId))
-      if (hit) seen.add(p.date)
-    }
-    return [...seen].sort((a, b) => (a < b ? 1 : a > b ? -1 : 0))
-  }, [pages, library, effectiveSticker.imgId, effectiveSticker.label])
+  const footprintDates = useMemo(
+    () => stickerFootprints(effectiveSticker, library, pages ?? []),
+    [effectiveSticker, library, pages],
+  )
 
   const [previewTip, setPreviewTip] = useState<string>(() => {
     const preset = (sticker as DecoMeta).defaultComment?.trim()
@@ -960,7 +927,7 @@ function UserStickerPreviewModal({
     const others = library.filter((s) => s.imgId !== sticker.imgId && !isDecoMeta(s))
     return rerollComment('', {
       thing,
-      now: new Date(sticker.createdAt),
+      now: new Date(sticker.capturedAt ?? sticker.createdAt),
       library: others,
     })
   })
@@ -984,7 +951,7 @@ function UserStickerPreviewModal({
     const others = library.filter((s) => s.imgId !== sticker.imgId && !isDecoMeta(s))
     const next = rerollComment(current, {
       thing,
-      now: new Date(sticker.createdAt),
+      now: new Date(sticker.capturedAt ?? sticker.createdAt),
       library: others,
     })
     setPreviewTip(next)
@@ -1086,7 +1053,7 @@ function UserStickerPreviewModal({
               </div>
 
               <div className="stk-meta-editor-foot">
-                <span className="stk-meta-editor-hint">改名后下次拍照会自动记住</span>
+                <span className="stk-meta-editor-hint">保存后用这个名字识别常客</span>
                 <div className="stk-meta-editor-btns">
                   <button
                     type="button"
@@ -1118,10 +1085,10 @@ function UserStickerPreviewModal({
                 aria-label={`编辑贴纸名称：${displayName}`}
               >
                 <ThingIcon thing={thing ?? { name: '', category: 'generic' }} size={15} />
-                <span>{displayName}</span>
+                <span>{displayName}{sticker.labelSource === 'auto' && curLabel ? ' · 待确认' : ''}</span>
                 <Icon name="edit" size={12} className="stk-meta-edit-ic" />
               </button>
-              <span className="stk-meta-pill date">{formatCaptureDate(sticker.createdAt)}</span>
+              <span className="stk-meta-pill date">{formatCaptureDate(sticker.capturedAt ?? sticker.createdAt)}</span>
               {curDecorative && (
                 <span className="stk-meta-pill builtin">
                   <BuiltinSpark size={12} />

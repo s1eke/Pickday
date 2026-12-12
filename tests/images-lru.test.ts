@@ -14,6 +14,8 @@ vi.mock('../src/lib/builtins', () => ({
 import {
   MAX_IMAGE_CACHE_ENTRIES,
   configureImageCacheLimit,
+  acquireImageUrl,
+  imageElement,
   evictImageUrl,
   getImageCacheStats,
   imageUrl,
@@ -136,5 +138,57 @@ describe('images LRU cache & eviction', () => {
     await flushMicrotasks()
     expect(revokedUrls).not.toContain(builtinUrl)
     expect(revokedUrls.every((u) => u.startsWith('blob:'))).toBe(true)
+  })
+
+  it('keeps pending and shared URLs alive until all consumers release, including after invalidation', async () => {
+    configureImageCacheLimit(1)
+    for (const id of ['visible', 'outside', 'far']) {
+      trackedIds.add(id)
+      mockImages.set(id, new Blob([id]))
+    }
+    const first = acquireImageUrl('visible')
+    const second = acquireImageUrl('visible')
+    await Promise.all([imageUrl('outside'), imageUrl('far')])
+    const oldUrl = await first.url
+    expect(await second.url).toBe(oldUrl)
+    expect(revokedUrls).not.toContain(oldUrl)
+    first.release()
+    first.release()
+    primeImageUrl('visible', new Blob(['new image']))
+    await flushMicrotasks()
+    expect(revokedUrls).not.toContain(oldUrl)
+    const newUrl = await imageUrl('visible')
+    expect(newUrl).not.toBe(oldUrl)
+    second.release()
+    await flushMicrotasks()
+    expect(revokedUrls.filter((url) => url === oldUrl)).toHaveLength(1)
+    expect(await imageUrl('visible')).toBe(newUrl)
+  })
+
+  it('does not revoke an image before canvas export can decode it', async () => {
+    configureImageCacheLimit(1)
+    const images: Array<{ src: string; onload: () => void }> = []
+    vi.stubGlobal('Image', class {
+      src = ''
+      onload = () => {}
+      constructor() { images.push(this) }
+    })
+    try {
+      const ids = ['one', 'two', 'three']
+      for (const id of ids) {
+        trackedIds.add(id)
+        mockImages.set(id, new Blob([id]))
+      }
+      const jobs = ids.map(imageElement)
+      await flushMicrotasks()
+      expect(images).toHaveLength(3)
+      expect(revokedUrls).toHaveLength(0)
+      for (const image of images) image.onload()
+      expect(await Promise.all(jobs)).toEqual(images)
+      await flushMicrotasks()
+      expect(revokedUrls).toHaveLength(2)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

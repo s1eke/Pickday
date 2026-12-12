@@ -1,22 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { memDb, evictSpy } = vi.hoisted(() => ({
-  memDb: new Map<string, unknown>(),
-  evictSpy: vi.fn(),
-}))
+import 'fake-indexeddb/auto'
+import { clear, createStore } from 'idb-keyval'
 
-vi.mock('idb-keyval', () => ({
-  createStore: () => ({ name: 'mock-pickday-col-db' }),
-  get: vi.fn(async (key: string) => memDb.get(key)),
-  set: vi.fn(async (key: string, val: unknown) => {
-    memDb.set(key, val)
-  }),
-  del: vi.fn(async (key: string) => {
-    memDb.delete(key)
-  }),
-  keys: vi.fn(async () => Array.from(memDb.keys())),
-  getMany: vi.fn(async (ks: string[]) => ks.map((k) => memDb.get(k))),
-}))
+const { evictSpy } = vi.hoisted(() => ({ evictSpy: vi.fn() }))
+const memDb = createStore('pickday-journal', 'kv')
 
 vi.mock('../src/lib/builtins', () => ({
   BUILTIN_STICKERS: [],
@@ -111,8 +99,8 @@ function makeCollection(
 describe('store: collections CRUD, orphan GC protection, and backup/import round-trip', () => {
   const originalLocalStorageDesc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
 
-  beforeEach(() => {
-    memDb.clear()
+  beforeEach(async () => {
+    await clear(memDb)
     evictSpy.mockClear()
     Object.defineProperty(globalThis, 'localStorage', {
       value: createMemoryStorage(),
@@ -248,7 +236,7 @@ describe('store: collections CRUD, orphan GC protection, and backup/import round
     const zip = await exportBackup()
 
     // Clear DB and restore
-    memDb.clear()
+    await clear(memDb)
     await importBackup(zip, { strategy: 'overwrite' })
 
     const restoredCols = await listCollections()

@@ -249,8 +249,8 @@ function sanitizeCard(card: WidgetMemoryCard): WidgetMemoryCard {
     date: cleanDate,
     snippet: trimChars(card.snippet ?? '', 72),
     paper: VALID_PAPERS.has(card.paper) ? card.paper : 'grid',
-    weather: typeof card.weather === 'string' && card.weather ? card.weather : 'sunny',
-    mood: typeof card.mood === 'string' && card.mood ? card.mood : 'happy',
+    weather: typeof card.weather === 'string' && card.weather ? card.weather : 'unknown',
+    mood: typeof card.mood === 'string' && card.mood ? card.mood : 'unknown',
     stickerCount: Math.max(0, Math.floor(card.stickerCount || 0)),
   }
   const label = card.stickerLabel ? trimChars(card.stickerLabel, 16) : ''
@@ -323,7 +323,7 @@ function sanitizeWidgetState(state: WidgetSyncState): WidgetSyncState {
         date: dot.date,
         recorded: Boolean(dot.recorded),
       }
-      if (clean.recorded && typeof dot.mood === 'string' && dot.mood) {
+      if (clean.recorded && typeof dot.mood === 'string' && dot.mood && dot.mood !== 'unknown') {
         clean.mood = dot.mood
       }
       return clean

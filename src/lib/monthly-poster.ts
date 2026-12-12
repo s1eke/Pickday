@@ -53,6 +53,7 @@ const POSTER_W = 1080
 const POSTER_H = 1680
 
 const MOOD_BAR_COLORS: Record<MoodKey, string> = {
+  unknown: '#bba999',
   happy: '#f2a85b',
   loved: '#e58f6b',
   cool: '#e8b94f',
@@ -115,11 +116,11 @@ export function computeMonthlyStats(
   let commentCount = 0
 
   for (const page of monthPages) {
-    const mk: MoodKey = MOOD_LABELS[page.mood] ? page.mood : 'happy'
-    moodCounts.set(mk, (moodCounts.get(mk) ?? 0) + 1)
+    const mk = page.mood
+    if (mk !== 'unknown' && MOOD_LABELS[mk]) moodCounts.set(mk, (moodCounts.get(mk) ?? 0) + 1)
 
-    const wk: WeatherKey = WEATHER_LABELS[page.weather] ? page.weather : 'sunny'
-    weatherCounts.set(wk, (weatherCounts.get(wk) ?? 0) + 1)
+    const wk = page.weather
+    if (wk !== 'unknown' && WEATHER_LABELS[wk]) weatherCounts.set(wk, (weatherCounts.get(wk) ?? 0) + 1)
 
     for (const it of page.items) {
       if (it.kind !== 'sticker') continue

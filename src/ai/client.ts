@@ -42,7 +42,7 @@ function getWorker(): Worker {
     worker = null
   }
   // base 用相对路径打包，Worker 里拿不到页面地址，所以由主线程算好传进去
-  call('init', { base: resolveAppBase() })
+  void call('init', { base: resolveAppBase() }).catch(() => undefined)
   return worker
 }
 
@@ -66,10 +66,10 @@ function call<T>(type: string, payload: object = {}, transfer: Transferable[] = 
 }
 
 /** 空闲时提前把模型加载好（顺便让 Service Worker 把模型与词表缓存下来，之后离线可用） */
-export async function warmup(): Promise<void> {
+export async function warmup(visionOnly = false): Promise<void> {
   cleanupLegacyHdModelCache()
   getWorker()
-  return call<void>('warmup').catch(() => undefined)
+  return call<void>('warmup', { visionOnly }, [], 90_000)
 }
 
 export async function segment(data: Float32Array, size: number): Promise<{ mask: Float32Array; peak: number }> {
@@ -83,7 +83,8 @@ export function classify(
   size: number,
   count: number,
   weights?: number[],
+  firstEmbed?: Float32Array,
 ): Promise<VisionClassifyOutput> {
   getWorker()
-  return call('classify', { data, size, count, weights }, [data.buffer], 90_000)
+  return call('classify', { data, size, count, weights, firstEmbed }, [data.buffer], 90_000)
 }

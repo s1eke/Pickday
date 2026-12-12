@@ -6,6 +6,8 @@ import type { Category } from './taxonomy'
 export interface MemoryEntry {
   imgId?: string
   label?: string
+  /** 老备份无来源标记，只可供用户选择。自动猜测不作为命名样本。 */
+  labelSource?: 'auto' | 'confirmed'
   category?: string
   /** L2 归一化后按 Int8 量化并编码的 Base64 字符串（512 维仅 684 字节） */
   embed?: string
@@ -36,7 +38,7 @@ export interface MemoryMatchOptions {
 }
 
 export interface MemoryMatchResult {
-  /** 最高把握的个人专属识别结果（sim >= 0.87） */
+  /** 用户确认过、相似度达标且明显领先其他已确认名称的记忆 */
   direct: MemoryHit | null
   /** 中高把握的个人记忆候选（0.79 <= sim < 0.87，或次优高分项） */
   candidates: MemoryHit[]
@@ -46,6 +48,7 @@ export interface MemoryMatchResult {
 
 export const MEMORY_DIRECT_THRESHOLD = 0.87
 export const MEMORY_CANDIDATE_THRESHOLD = 0.79
+const MIN_NAME_GAP = 0.025
 
 const VALID_CATEGORIES = new Set<string>(Object.keys(CATEGORY_NAME))
 
@@ -237,7 +240,7 @@ function defaultResolveCategory(_label: string, rawCategory?: string): Category 
 
 /**
  * 在用户历史贴纸库中按余弦相似度做 k-NN 检索：
- * - maxSim >= 0.87：直接命中个人专属记忆（例如自家的猫「煤球」、常喝的那杯「霸王茶姬」、心爱的杯子）
+ * - maxSim >= 0.87：确认过的命名明显领先时直接命中个人专属记忆
  * - 0.79 <= maxSim < 0.87：排在候选芯片最前面，方便一键点选确认
  */
 export function matchMemory(
@@ -261,6 +264,7 @@ export function matchMemory(
 
   interface GroupAcc {
     name: string
+    confirmed: boolean
     category: Category
     hasExplicitCategory: boolean
     latestAt: number
@@ -271,7 +275,10 @@ export function matchMemory(
 
   for (const item of library) {
     const name = item?.label?.trim()
-    if (!name || VAGUE_LABELS.has(name) || !item.embed) continue
+    if (!name || item.labelSource === 'auto' || VAGUE_LABELS.has(name) || !item.embed) continue
+    const confirmed = item.labelSource === 'confirmed'
+    const g = groups.get(name)
+    if (g?.confirmed && !confirmed) continue
     const vec = decodeEmbedding(item.embed)
     if (!vec || vec.length !== q.length) continue
 
@@ -284,10 +291,9 @@ export function matchMemory(
     const explicit = !!item.category && item.category !== 'generic' && VALID_CATEGORIES.has(item.category)
     const createdAt = item.createdAt ?? 0
 
-    let g = groups.get(name)
-    if (!g) {
-      g = { name, category: cat, hasExplicitCategory: explicit, latestAt: createdAt, sims: [sim] }
-      groups.set(name, g)
+    // 旧版样本不能给同名已确认样本抬高得分。
+    if (!g || (confirmed && !g.confirmed)) {
+      groups.set(name, { name, confirmed, category: cat, hasExplicitCategory: explicit, latestAt: createdAt, sims: [sim] })
     } else {
       g.sims.push(sim)
       if ((explicit && !g.hasExplicitCategory) || (explicit === g.hasExplicitCategory && createdAt > g.latestAt)) {
@@ -321,13 +327,15 @@ export function matchMemory(
 
   hits.sort((a, b) => b.score - a.score || b.similarity - a.similarity)
 
-  const top = hits[0]
-  const direct = top && top.similarity >= directThreshold ? top : null
-  const candidates = (direct ? hits.slice(1) : hits).slice(0, maxCandidates)
+  const trusted = hits.filter((hit) => groups.get(hit.name)?.confirmed)
+  const top = trusted[0]
+  const clearLead = trusted.every((hit) => hit === top || top.similarity - hit.similarity >= MIN_NAME_GAP)
+  const direct = top && top.similarity >= directThreshold && clearLead ? top : null
+  const candidates = hits.filter((hit) => hit !== direct).slice(0, maxCandidates)
 
   return {
     direct,
     candidates,
-    all: hits.slice(0, maxCandidates + 1),
+    all: direct ? [direct, ...candidates] : hits.slice(0, maxCandidates + 1),
   }
 }

@@ -312,7 +312,7 @@ export function buildRecent7Days(byDate: Map<string, Page>, today: string): Widg
       dots.push({
         date: key,
         recorded: true,
-        mood: page.mood || 'happy',
+        ...(page.mood && page.mood !== 'unknown' ? { mood: page.mood } : {}),
       })
     } else {
       dots.push({
@@ -435,8 +435,8 @@ function buildPageSlot(
     date: page.date,
     snippet,
     paper: VALID_PAPERS.has(page.paper) ? page.paper : 'grid',
-    weather: page.weather || 'sunny',
-    mood: page.mood || 'happy',
+    weather: page.weather || 'unknown',
+    mood: page.mood || 'unknown',
     stickerCount,
     source,
     hasUserSticker,
@@ -532,8 +532,8 @@ function buildLibrarySlots(
       date: linked?.page.date ?? '',
       snippet,
       paper: linked?.page.paper && VALID_PAPERS.has(linked.page.paper) ? linked.page.paper : 'grid',
-      weather: linked?.page.weather || 'sunny',
-      mood: linked?.page.mood || 'happy',
+      weather: linked?.page.weather || 'unknown',
+      mood: linked?.page.mood || 'unknown',
       stickerCount: 1 + companions.length,
       source: 'library',
       hasUserSticker: true,

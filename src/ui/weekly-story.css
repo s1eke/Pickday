@@ -1,0 +1,145 @@
+.weekly-story {
+  margin: 0 16px 14px;
+  padding: 14px 14px 12px;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background: linear-gradient(130deg, var(--card) 30%, #fff0df);
+  box-shadow: 0 2px 4px #71462906;
+  color: var(--ink);
+  overflow: hidden;
+}
+
+.weekly-heading,
+.weekly-quote,
+.weekly-save {
+  display: flex;
+  align-items: center;
+}
+
+.weekly-heading {
+  gap: 8px;
+  justify-content: space-between;
+  font-size: 12px;
+  color: #806653;
+}
+
+.weekly-heading h2 {
+  margin: 0 0 2px;
+  font-size: 16px;
+  line-height: 1.35;
+  color: var(--ink);
+}
+
+.weekly-save {
+  flex: none;
+  gap: 5px;
+  padding: 10px 4px;
+  font-size: 13px;
+  font-weight: 650;
+  color: #a14c2a;
+}
+
+.weekly-days {
+  display: flex;
+  justify-content: space-evenly;
+  gap: 2px;
+  padding-top: 8px;
+  margin: 0 -5px;
+  overflow-x: auto;
+}
+
+.weekly-days button {
+  flex: 1 0 44px;
+  min-width: 0;
+  max-width: 112px;
+  font-size: 12px;
+  color: #765946;
+  line-height: 1.5;
+  padding-bottom: 3px;
+}
+
+.weekly-stamp {
+  display: grid;
+  place-items: center;
+  padding: 4px;
+  height: 74px;
+  margin-bottom: 2px;
+  transition: transform 0.18s var(--spring);
+}
+
+.weekly-days button:nth-child(odd) .weekly-stamp { transform: rotate(-5deg); }
+.weekly-days button:nth-child(even) .weekly-stamp { transform: rotate(4deg); }
+.weekly-days button:active .weekly-stamp { transform: scale(.91); }
+
+.weekly-stamp img,
+.weekly-stamp .sticker-ph {
+  width: 100%;
+  min-width: 0;
+  height: 66px;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 3px #724c3121);
+}
+
+.weekly-flipped { transform: scaleX(-1); }
+
+.weekly-note,
+.weekly-date {
+  max-width: 100%;
+  border-radius: 4px;
+  color: #745441;
+  background: #ffebc0;
+  box-shadow: 0 2px 3px #724c3114;
+}
+
+.weekly-note {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  padding: 5px 6px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.weekly-date {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 46px;
+  border-top: 8px solid #eeac8f;
+  background: white;
+  font-size: 19px;
+  font-weight: bold;
+}
+
+.weekly-repeat {
+  margin: 9px 0 0;
+  color: #80604b;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.weekly-quote {
+  width: 100%;
+  min-height: 42px;
+  margin: 8px 0 -4px;
+  padding-top: 6px;
+  border-top: 1px dashed #debda0;
+  gap: 9px;
+  font-size: 13px;
+  text-align: left;
+}
+
+.weekly-quote time {
+  color: #a14c2a;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.weekly-quote span {
+  flex: 1;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}

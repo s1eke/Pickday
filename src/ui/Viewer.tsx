@@ -25,7 +25,7 @@ interface Props {
   weather?: WeatherKey
   mood?: MoodKey
   recentComments?: string[]
-  onChange: (comment: string) => void
+  onChange: (comment: string, source?: 'user' | 'auto') => void
   onPinComment?: (comment: string) => void
   onClose: () => void
 }
@@ -88,13 +88,15 @@ export function Viewer({
   meta,
   library,
   pageDate,
-  weather,
-  mood,
+  weather: pageWeather,
+  mood: pageMood,
   recentComments,
   onChange,
   onPinComment,
   onClose,
 }: Props) {
+  const weather = pageWeather === 'unknown' ? undefined : pageWeather
+  const mood = pageMood === 'unknown' ? undefined : pageMood
   const [closing, triggerClose] = useClosing(onClose, 220)
   const [draft, setDraft] = useState<string | null>(null)
   const [paper, setPaper] = useState<ViewerPaper>(loadSavedPaper)
@@ -193,7 +195,7 @@ export function Viewer({
       library: others,
     })
     hapticTap(10)
-    onChange(next)
+    onChange(next, 'auto')
     setDraft(null)
     spin(dice.current)
     flash(cardRef.current)

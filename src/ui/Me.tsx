@@ -1,6 +1,7 @@
 // 我的：精简清爽的分组设置列表，点选每项打开对应的底部弹层（零功能删减，视觉减负）
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { COMMENT_PERSONAS, getCommentPersona, setCommentPersona, type CommentPersona } from '../ai/comment'
+import { warmup } from '../ai/client'
 import { isBuiltinId } from '../lib/builtins'
 import { dateKey } from '../lib/dates'
 import {
@@ -92,6 +93,7 @@ export function Me({
   const [, force] = useState(0)
   const [activeSheet, setActiveSheet] = useState<ActiveSheet>(null)
   const [busy, setBusy] = useState(false)
+  const [modelState, setModelState] = useState<'idle' | 'loading' | 'ready'>('idle')
   const fileRef = useRef<HTMLInputElement>(null)
   const fontAbortRef = useRef<AbortController | null>(null)
 
@@ -559,6 +561,24 @@ export function Me({
             </span>
           </button>
 
+          {!isNative && (
+            <button type="button" className="me-row" disabled={modelState !== 'idle'} onClick={async () => {
+              setModelState('loading')
+              try {
+                await warmup()
+                setModelState('ready')
+                toast('本次已加载模型，离线使用取决于浏览器缓存')
+              } catch {
+                setModelState('idle')
+                toast('模型加载失败，请检查网络后再试')
+              }
+            }}>
+              <span className="me-row-icon tone-mint"><Icon name="download" size={17} /></span>
+              <span className="me-row-title">提前加载抠图与识别</span>
+              <span className="me-row-right">{modelState === 'idle' ? '约 53 MB' : modelState === 'ready' ? '已就绪' : '加载中…'}</span>
+            </button>
+          )}
+
           <button type="button" className="me-row" onClick={() => setActiveSheet('reminder')}>
             <span className="me-row-icon tone-mint">
               <BellIcon size={17} />
@@ -823,7 +843,7 @@ export function Me({
         <Sheet title="备份与存储" onClose={() => setActiveSheet(null)}>
           <div className="me-sheet-body">
             <p className="me-sheet-desc">
-              手账只保存在这台设备上。换手机或清理浏览器数据前，记得导出一份 ZIP 备份。
+              换手机或清理数据前，请先备份。ZIP 和 WebDAV 备份包括你选择保留的编辑素材（含照片背景和蒙版）。未完成的草稿仅存在本机。
             </p>
 
             {storageInfo && (
@@ -1138,8 +1158,7 @@ export function Me({
                 <span>纯本地与隐私</span>
               </div>
               <p>
-                抠图和识别用的是装在本机的小模型，照片不会上传到任何服务器；所有手账、贴纸都只存在你的设备里（仅在你主动触发
-                WebDAV 同步时上传到你配置的私人网盘）。
+                照片在本机抠图和识别。草稿暂存原照片，收好或舍弃后移除草稿。若选择保留编辑素材，压缩照片和蒙版会随贴纸保存在本机，也会进入备份。只有主动上传 WebDAV 备份才会将它们发送到你配置的网盘。
               </p>
             </div>
 

@@ -1,22 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { memDb, evictSpy } = vi.hoisted(() => ({
-  memDb: new Map<string, unknown>(),
-  evictSpy: vi.fn(),
-}))
+import 'fake-indexeddb/auto'
+import { clear, createStore, get } from 'idb-keyval'
 
-vi.mock('idb-keyval', () => ({
-  createStore: () => ({ name: 'mock-pickday-db' }),
-  get: vi.fn(async (key: string) => memDb.get(key)),
-  set: vi.fn(async (key: string, val: unknown) => {
-    memDb.set(key, val)
-  }),
-  del: vi.fn(async (key: string) => {
-    memDb.delete(key)
-  }),
-  keys: vi.fn(async () => Array.from(memDb.keys())),
-  getMany: vi.fn(async (ks: string[]) => ks.map((k) => memDb.get(k))),
-}))
+const { evictSpy } = vi.hoisted(() => ({ evictSpy: vi.fn() }))
+const memDb = createStore('pickday-journal', 'kv')
 
 vi.mock('../src/lib/builtins', () => ({
   BUILTIN_STICKERS: [
@@ -110,8 +98,8 @@ function makePage(date: string, updatedAt: number, imgId: string, comment: strin
 describe('store v0.2: backup conflict strategies, orphan GC, and decorative sticker meta', () => {
   const originalLocalStorageDesc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
 
-  beforeEach(() => {
-    memDb.clear()
+  beforeEach(async () => {
+    await clear(memDb)
     evictSpy.mockClear()
     Object.defineProperty(globalThis, 'localStorage', {
       value: createMemoryStorage(),
@@ -185,7 +173,7 @@ describe('store v0.2: backup conflict strategies, orphan GC, and decorative stic
 
     // 2. Reset local DB to a different state with 2 conflicting dates (05-01 older locally, 05-02 newer locally)
     const setupLocalState = async () => {
-      memDb.clear()
+      await clear(memDb)
       evictSpy.mockClear()
       await saveImage(new Blob([new Uint8Array([1, 1, 1])], { type: 'image/png' }), 'img-local')
       await savePage(makePage('2026-05-01', 1500, 'img-local', '本地较旧5月1日'))
@@ -240,7 +228,7 @@ describe('store v0.2: backup conflict strategies, orphan GC, and decorative stic
 
   it('stores native Blob directly in IndexedDB and scans/cleans orphan images and stale thumbnails while preserving referenced assets', async () => {
     await saveImage(new Blob([new Uint8Array(100)], { type: 'image/png' }), 'img-page-used')
-    expect(memDb.get('img:img-page-used')).toBeInstanceOf(Blob)
+    expect(await get('img:img-page-used', memDb)).toBeInstanceOf(Blob)
     await saveImage(new Blob([new Uint8Array(200)], { type: 'image/png' }), 'img-lib-used')
     await saveImage(new Blob([new Uint8Array(350)], { type: 'image/png' }), 'img-orphan-1')
     await saveImage(new Blob([new Uint8Array(150)], { type: 'image/webp' }), 'img-orphan-2')

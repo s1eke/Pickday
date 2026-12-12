@@ -73,7 +73,7 @@ export function decodeFloat16(h: number): number {
   const e = (h & 0x7c00) >> 10
   const f = h & 0x03ff
   if (e === 0) {
-    return (s ? -1 : 1) * 5.960464477539063e-8 * (f / 1024)
+    return (s ? -1 : 1) * 5.960464477539063e-8 * f
   }
   if (e === 0x1f) {
     return f ? NaN : s ? -Infinity : Infinity
@@ -362,21 +362,25 @@ export async function classifyViews(
   size: number,
   count: number,
   weights?: readonly number[],
+  firstEmbed?: Float32Array,
 ): Promise<VisionClassifyOutput> {
   const safeCount = Math.max(1, count | 0)
+  const totalViews = safeCount + (firstEmbed ? 1 : 0)
   const perView = 3 * size * size
   const defaultWeights =
-    weights && weights.length === safeCount
+    weights && weights.length === totalViews
       ? weights
-      : safeCount === 3
+      : totalViews === 3
         ? [0.5, 0.25, 0.25]
-        : Array(safeCount).fill(1 / safeCount)
+        : Array(totalViews).fill(1 / totalViews)
 
   const [session, vocab] = await Promise.all([getVisionSession(), getVocab()])
   const inputName = session.inputNames[0]
   const outputName = session.outputNames[0]
 
-  const viewEmbeds: Float32Array[] = []
+  // 补算视角时首张已编码，按原始顺序加权，保持与三视角一次推理一致。
+  if (firstEmbed && firstEmbed.length !== vocab.bin.dim) throw new Error('首视角向量维度不符')
+  const viewEmbeds: Float32Array[] = firstEmbed ? [firstEmbed] : []
   for (let v = 0; v < safeCount; v++) {
     const slice = data.subarray(v * perView, (v + 1) * perView)
     const tensor = new ort.Tensor('float32', slice, [1, 3, size, size])
@@ -388,7 +392,7 @@ export async function classifyViews(
   const dim = vocab.bin.dim
   const subjectEmbed = weightedCombine(viewEmbeds, defaultWeights, dim)
   // 第 3 视角通常是 1.55x 未虚化环境框，计算氛围时提高环境框权重以捕捉桌面/户外/夜光/热气
-  const contextWeights = safeCount >= 3 ? [0.35, 0.15, 0.5] : defaultWeights
+  const contextWeights = totalViews === 3 ? [0.35, 0.15, 0.5] : defaultWeights
   const contextEmbed = weightedCombine(viewEmbeds, contextWeights, dim)
 
   const matched = matchOpenVocab(subjectEmbed, contextEmbed, vocab)

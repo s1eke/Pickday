@@ -4,6 +4,7 @@ import type { Category, Thing, ThingTraits } from './taxonomy'
 
 export interface CustomDictLibraryEntry {
   label?: string
+  labelSource?: 'auto' | 'confirmed'
   category?: string
 }
 
@@ -2138,7 +2139,7 @@ export function inferThingFromCustomName(
   // 1. 优先复用用户在个人贴纸库中已明确归好非 generic 类别的同名贴纸（如自家宠物名、固定常点单品）
   if (library && library.length > 0) {
     for (const entry of library) {
-      if (!entry?.label || !entry.category) continue
+      if (!entry?.label || !entry.category || entry.labelSource === 'auto') continue
       if (normKey(entry.label) === key && entry.category !== 'generic' && VALID_CATEGORIES.has(entry.category)) {
         const cat = entry.category as Category
         const override = TRAIT_OVERRIDES.get(key)

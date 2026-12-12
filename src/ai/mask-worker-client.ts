@@ -8,7 +8,7 @@ import {
   decontaminateForegroundRgba,
   refineCutoutGlobal,
   refineMaskLocalROI,
-  renderEdtStickerBorder,
+  renderStickerBorderLayers,
 } from './mask-refine'
 
 export interface MaskSession {
@@ -136,9 +136,23 @@ export async function refineGlobalOffThread(
   return refineCutoutGlobal(photoRgba, coarseAlpha, w, h, options)
 }
 
-/**
- * 创建供 MaskEditor 使用的持久化会话：原图 RGBA 仅传输一次，后续每次笔刷/圈选仅传输局部 ROI
- */
+export async function renderBordersOffThread(
+  alpha: Uint8Array, w: number, h: number, radii: number[],
+): Promise<Uint8ClampedArray[]> {
+  if (getMaskWorker()) {
+    try {
+      const copy = new Uint8Array(alpha)
+      return await callWorker<Uint8ClampedArray[]>(
+        'renderStickerRim', { alpha: copy, w, h, radii }, [copy.buffer],
+      )
+    } catch {
+      // Worker 无法使用时仍可在主线程生成贴纸。
+    }
+  }
+  return renderStickerBorderLayers(alpha, w, h, radii)
+}
+
+/** MaskEditor 原图 RGBA 仅传输一次，后续每次笔刷/圈选仅传输局部 ROI。 */
 export function createMaskSession(): MaskSession {
   const sessionId = ++sessionSeq
   let disposed = false
@@ -252,20 +266,8 @@ export function createMaskSession(): MaskSession {
 
     async renderStickerRim(alpha: Uint8Array, w: number, h: number, radiusPx: number): Promise<Uint8ClampedArray> {
       if (disposed) return new Uint8ClampedArray(0)
-      if (getMaskWorker()) {
-        try {
-          const copy = new Uint8Array(alpha)
-          const res = await callWorker<{ rgba: Uint8ClampedArray }>(
-            'renderStickerRim',
-            { alpha: copy, w, h, radiusPx },
-            [copy.buffer],
-          )
-          return res.rgba
-        } catch {
-          // fallback to sync
-        }
-      }
-      return renderEdtStickerBorder(alpha, w, h, radiusPx, true)
+      const [rim] = await renderBordersOffThread(alpha, w, h, [radiusPx])
+      return rim
     },
 
     dispose(): void {

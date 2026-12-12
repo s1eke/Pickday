@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { PAGE_H, PAGE_W } from '../src/lib/types'
 import type { Item, StickerItem, StrokeItem, TipItem } from '../src/lib/types'
-import { LAYOUT_PRESETS, applyAutoLayout } from '../src/ui/editor/auto-layout'
+import { LAYOUT_PRESETS, applyAutoLayout, arrangeNewStickers } from '../src/ui/editor/auto-layout'
 import type { LayoutPreset } from '../src/ui/editor/auto-layout'
 
 function makeSticker(id: string, overrides: Partial<StickerItem> = {}): StickerItem {
@@ -159,6 +159,16 @@ describe('applyAutoLayout', () => {
     expect(Math.abs(movedTipBelow.x - movedBot.x)).toBeLessThanOrEqual(120)
   })
 
+  it('moves an anchored caption above the host when a locked note fills the space below', () => {
+    const host = makeSticker('host')
+    const tip = makeTip('caption', { anchor: host.id })
+    const locked = makeTip('note', { locked: true, y: 450, text: '下方的文字不能挪动' })
+    const [placed, caption, fixed] = applyAutoLayout([host, tip, locked], 'scatter')
+    expect(fixed).toEqual(locked)
+    expect(caption.y).toBeLessThan(placed.y)
+    expect(caption.x).toEqual(placed.x)
+  })
+
   it('places decorative stickers in accent corners alongside main stickers, or in preset slots when alone', () => {
     const main = makeSticker('main-1')
     const userDeco = makeSticker('deco-user', { decorative: true, w: 90, h: 90, scale: 1.5 })
@@ -177,5 +187,47 @@ describe('applyAutoLayout', () => {
       expect(st.rot).toBe(0)
       expect(st.y).toBeGreaterThanOrEqual(72)
     }
+  })
+})
+
+describe('contour-aware placement', () => {
+  function overlap(a: StickerItem, b: StickerItem) {
+    const dx = (a.w * a.scale + b.w * b.scale) / 2 - Math.abs(a.x - b.x)
+    const dy = (a.h * a.scale + b.h * b.scale) / 2 - Math.abs(a.y - b.y)
+    return Math.max(0, dx) * Math.max(0, dy)
+  }
+
+  it('reserves the locked center on the grid instead of stacking two identical stickers', () => {
+    const locked = makeSticker('lock', { x: 180, y: 328, scale: 1.5, locked: true })
+    const out = applyAutoLayout([locked, makeSticker('free')], 'grid') as StickerItem[]
+    expect(out[0]).toBe(locked)
+    expect(overlap(out[0], out[1])).toBe(0)
+  })
+
+  it('fits mirrored, complementary alpha masks into the same bounds and avoids opaque halves', () => {
+    const left = Uint8Array.from({ length: 24 * 24 }, (_, i) => i % 24 < 10 ? 255 : 0)
+    const locked = makeSticker('lock', { x: 180, y: 328, scale: 1.5, locked: true })
+    const free = makeSticker('new', { flipX: true })
+    const shapes = new Map([[locked.imgId, left], [free.imgId, left]])
+    const out = applyAutoLayout([locked, free], 'grid', shapes) as StickerItem[]
+    expect(out[1]).toMatchObject({ x: 180, y: 328, scale: 1.5 })
+    const other = applyAutoLayout([locked, { ...free, flipX: false }], 'grid', shapes) as StickerItem[]
+    expect(other[1]).not.toMatchObject({ x: 180, y: 328, scale: 1.5 })
+  })
+
+  it('keeps all six subjects visible on a new page and never moves preexisting content on insert', () => {
+    const batch = Array.from({ length: 6 }, (_, i) => makeSticker('new-' + i))
+    const draft = arrangeNewStickers([], batch)
+    expect(draft).toHaveLength(6)
+    for (let i = 0; i < draft.length; i++) {
+      for (let j = 0; j < i; j++) expect(overlap(draft[i], draft[j])).toBeLessThan(800)
+    }
+    const existing = [makeSticker('a', { x: 180, y: 292, scale: 1.5 }), makeTip('b', { x: 180, y: 500 })]
+    const before = structuredClone(existing)
+    const [next] = arrangeNewStickers(existing, [batch[0]])
+    expect(existing).toEqual(before)
+    expect(next.id).toBe(batch[0].id)
+    expect(overlap(next, existing[0] as StickerItem)).toBe(0)
+    expect(arrangeNewStickers(existing, [])).toEqual([])
   })
 })

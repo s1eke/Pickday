@@ -74,8 +74,8 @@ async function drawHeader(ctx: CanvasRenderingContext2D, page: Page) {
   ctx.globalAlpha = 1
 
   const [weatherImg, moodImg] = await Promise.all([
-    loadSvgImage(weatherSvgDataUrl(page.weather)),
-    loadSvgImage(moodSvgDataUrl(page.mood)),
+    page.weather === 'unknown' ? null : loadSvgImage(weatherSvgDataUrl(page.weather)),
+    page.mood === 'unknown' ? null : loadSvgImage(moodSvgDataUrl(page.mood)),
   ])
   const iconSize = 20
   const iconGap = 5

@@ -936,6 +936,7 @@ export function Icon({ name, size = 20, active = false, className }: IconProps):
 // ---------- 天气与心情贴纸印章（DOM 与 Canvas 2D 导出同源渲染） ----------
 
 export const WEATHER_LABELS: Record<WeatherKey, string> = {
+  unknown: '未记录',
   sunny: '晴天',
   'partly-cloudy': '多云',
   cloudy: '阴天',
@@ -947,6 +948,7 @@ export const WEATHER_LABELS: Record<WeatherKey, string> = {
 }
 
 export const MOOD_LABELS: Record<MoodKey, string> = {
+  unknown: '未记录',
   happy: '开心',
   loved: '喜欢',
   cool: '得意',
@@ -1127,6 +1129,7 @@ function shapesToDataUrl(shapes: SvgShape[]): string {
 }
 
 const WEATHER_SHAPES: Record<WeatherKey, SvgShape[]> = {
+  unknown: [],
   sunny: [
     {
       t: 'path',
@@ -1250,6 +1253,7 @@ const WEATHER_SHAPES: Record<WeatherKey, SvgShape[]> = {
 }
 
 const MOOD_SHAPES: Record<MoodKey, SvgShape[]> = {
+  unknown: [],
   happy: [
     { t: 'circle', cx: 12, cy: 12, r: 9, fill: C.honey, stroke: C.ink, strokeWidth: 1.65 },
     { t: 'ellipse', cx: 7.4, cy: 13.4, rx: 1.6, ry: 0.95, fill: C.coral },
@@ -1376,7 +1380,7 @@ export function WeatherIcon({
   size?: number
   className?: string
 }): JSX.Element {
-  const key: WeatherKey = WEATHER_SHAPES[value] ? value : 'sunny'
+  const key: WeatherKey = WEATHER_SHAPES[value] ? value : 'unknown'
   return (
     <svg
       width={size}
@@ -1401,7 +1405,7 @@ export function MoodIcon({
   size?: number
   className?: string
 }): JSX.Element {
-  const key: MoodKey = MOOD_SHAPES[value] ? value : 'happy'
+  const key: MoodKey = MOOD_SHAPES[value] ? value : 'unknown'
   return (
     <svg
       width={size}
@@ -1422,7 +1426,7 @@ const MOOD_URL_CACHE = new Map<MoodKey, string>()
 
 /** 供 Canvas 2D 导出使用的独立 data:image/svg+xml;utf8,... 地址 */
 export function weatherSvgDataUrl(value: WeatherKey): string {
-  const key: WeatherKey = WEATHER_SHAPES[value] ? value : 'sunny'
+  const key: WeatherKey = WEATHER_SHAPES[value] ? value : 'unknown'
   let url = WEATHER_URL_CACHE.get(key)
   if (!url) {
     url = shapesToDataUrl(WEATHER_SHAPES[key])
@@ -1433,7 +1437,7 @@ export function weatherSvgDataUrl(value: WeatherKey): string {
 
 /** 供 Canvas 2D 导出使用的独立 data:image/svg+xml;utf8,... 地址 */
 export function moodSvgDataUrl(value: MoodKey): string {
-  const key: MoodKey = MOOD_SHAPES[value] ? value : 'happy'
+  const key: MoodKey = MOOD_SHAPES[value] ? value : 'unknown'
   let url = MOOD_URL_CACHE.get(key)
   if (!url) {
     url = shapesToDataUrl(MOOD_SHAPES[key])

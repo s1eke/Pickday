@@ -1,9 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { warmup } from './ai/client'
-import { generatePageSummary } from './ai/comment'
+import { lazy, startTransition, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import type { PhotoDraft } from './ui/capture/draft'
 import { backStackSize, handleBack } from './lib/backstack'
 import { computeSpecForRecord } from './lib/collection-layout'
-import { renderCollectionThumb } from './lib/collection-render'
 import { dateKey } from './lib/dates'
 import { listenWidgetAction, type WidgetDeepLink } from './lib/native-extras'
 import {
@@ -19,32 +17,44 @@ import { whenSaved } from './lib/saver'
 import {
   deleteCollection,
   listCollections,
+  listDraftIds,
+  listPageSummaries,
+  loadDraft,
+  type PageSummary,
   listPages,
   loadLibrary,
   loadPage,
   requestPersist,
   saveCollection,
   saveCollectionThumb,
-  savePage,
+  saveStickerComment,
   updateStickerMeta,
 } from './lib/store'
 import type { CollectionRecord, Page, StickerMeta } from './lib/types'
 import { cancelScheduledWidgetSync, scheduleWidgetSync } from './lib/widget-sync'
-import { CollectionShowcase } from './ui/CollectionShowcase'
-import { Editor } from './ui/Editor'
-import { FlipbookReader } from './ui/FlipbookReader'
 import { Home } from './ui/Home'
+import { WeeklyStory } from './ui/WeeklyStory'
 import { LockScreen } from './ui/LockScreen'
-import { Me } from './ui/Me'
-import { Stickers } from './ui/Stickers'
 import { Sheet, ToastHost, toast } from './ui/common'
 import { Icon } from './ui/icons'
+
+const CollectionShowcase = lazy(() => import('./ui/CollectionShowcase').then((m) => ({ default: m.CollectionShowcase })))
+const loadEditor = () => import('./ui/Editor').then((m) => ({ default: m.Editor }))
+const Editor = lazy(loadEditor)
+const FlipbookReader = lazy(() => import('./ui/FlipbookReader').then((m) => ({ default: m.FlipbookReader })))
+const Me = lazy(() => import('./ui/Me').then((m) => ({ default: m.Me })))
+const Stickers = lazy(() => import('./ui/Stickers').then((m) => ({ default: m.Stickers })))
+
+function Loading() {
+  return <div className="home-empty-filter" role="status">正在翻开手账…</div>
+}
 
 type Tab = 'journal' | 'stickers' | 'me'
 
 interface EditorRoute {
   date: string
   photos?: Blob[]
+  draft?: PhotoDraft
   sticker?: StickerMeta | null
 }
 
@@ -55,6 +65,11 @@ export function App() {
   const [editor, setEditor] = useState<EditorRoute | null>(null)
   const [editorRev, setEditorRev] = useState(0)
   const [readerDate, setReaderDate] = useState<string | null>(null)
+  const [summaries, setSummaries] = useState<PageSummary[]>([])
+  const [draftIds, setDraftIds] = useState<string[]>([])
+  const [directoryReady, setDirectoryReady] = useState(false)
+  const [dataReady, setDataReady] = useState(false)
+  const [loadError, setLoadError] = useState(false)
   const [pages, setPages] = useState<Page[]>([])
   const [library, setLibrary] = useState<StickerMeta[]>([])
   const [collections, setCollections] = useState<CollectionRecord[]>([])
@@ -70,6 +85,11 @@ export function App() {
   libraryRef.current = library
   const inEditor = useRef(false)
   inEditor.current = editor !== null
+  const editorCanLeave = useRef<(() => Promise<boolean>) | null>(null)
+  const leavingEditor = useRef(false)
+  const editorKey = editor ? `${editor.date}:${editorRev}` : null
+  const editorKeyRef = useRef(editorKey)
+  editorKeyRef.current = editorKey
   const inReader = useRef(false)
   inReader.current = readerDate !== null
   const inCollection = useRef(false)
@@ -88,25 +108,82 @@ export function App() {
   const collectionPushedHistoryRef = useRef(false)
   const skipNextPopRef = useRef(false)
 
-  const refresh = useCallback(async () => {
+  // 进入编辑器时作废旧查询，避免迟到的结果覆盖新手账的目录。
+  const directoryRev = useRef(0)
+  const refreshDirectory = useCallback(async () => {
+    const rev = ++directoryRev.current
     await whenSaved()
-    const [p, l, c] = await Promise.all([listPages(), loadLibrary(), listCollections()])
-    pagesLoadedRef.current = true
-    setPages(p)
-    setLibrary(l)
-    setCollections(c)
-    return p
+    const [summaryList, drafts] = await Promise.all([listPageSummaries(), listDraftIds()])
+    if (rev !== directoryRev.current) return
+    setSummaries(summaryList)
+    setDraftIds(drafts.reverse())
+    setDirectoryReady(true)
   }, [])
 
-  // 回到首页时刷新列表
+  const pendingLoad = useRef<Promise<Page[]> | null>(null)
+  const refresh = useCallback(() => {
+    const task = whenSaved().then(async () => {
+      const [p, l, c] = await Promise.all([listPages(), loadLibrary(), listCollections()])
+      if (pendingLoad.current === task) {
+        pagesRef.current = p
+        libraryRef.current = l
+        pagesLoadedRef.current = true
+        setPages(p)
+        setLibrary(l)
+        setCollections(c)
+        startTransition(() => setDataReady(true))
+        setLoadError(false)
+      }
+      return p
+    }).finally(() => {
+      if (pendingLoad.current === task) pendingLoad.current = null
+    })
+    pendingLoad.current = task
+    return task
+  }, [])
+
+  const requireData = useCallback(async () => {
+    if (pendingLoad.current) await pendingLoad.current
+    else if (!pagesLoadedRef.current) await refresh()
+  }, [refresh])
+
+  const reportReadError = useCallback(() => {
+    setLoadError(true)
+    toast('本机手账读取失败，请重试')
+  }, [])
+
+  const refreshAll = useCallback(() => {
+    void Promise.all([refreshDirectory(), refresh()]).catch(reportReadError)
+  }, [refresh, refreshDirectory, reportReadError])
+
+  const editing = !!editor
   useEffect(() => {
-    if (!editor) void refresh()
-  }, [editor, refresh])
+    if (editing) {
+      const invalidate = () => {
+        directoryRev.current++
+        pendingLoad.current = null
+        pagesLoadedRef.current = false
+        setDataReady(false)
+        setDirectoryReady(false)
+      }
+      invalidate()
+      return invalidate
+    }
+    if (locked) return
+    void refreshDirectory().then(() => {
+      // Android 的桌面小组件需要全文。先让目录可用，再在后台准备小组件。
+      if (isNative && !inEditor.current) return requireData()
+    }).catch(reportReadError)
+  }, [editing, locked, refreshDirectory, requireData, reportReadError])
+
+  useEffect(() => {
+    if (!editing && !locked && tab !== 'journal') void requireData().catch(reportReadError)
+  }, [editing, locked, tab, requireData, reportReadError])
 
   // 隐私锁与退后台同步：监听网页可见性与 Android 前后台切换，按超时上锁并在编辑页直接按 Home 退出时即时刷新小组件
   useEffect(() => {
     const syncEditorOnBackground = async () => {
-      if (!inEditor.current || bgSyncInflightRef.current) return
+      if (!isNative || !inEditor.current || bgSyncInflightRef.current) return
       const now = Date.now()
       if (now - lastBgSyncAtRef.current < 500) return
       bgSyncInflightRef.current = true
@@ -114,7 +191,7 @@ export function App() {
       try {
         await whenSaved()
         const [p, l] = await Promise.all([listPages(), loadLibrary()])
-        pagesLoadedRef.current = true
+        if (!inEditor.current) return
         pagesRef.current = p
         libraryRef.current = l
         lastImmediateSyncPagesRef.current = p
@@ -212,8 +289,9 @@ export function App() {
     const unsub = subscribeLockChange((cfg) => {
       const today = dateKey()
       lastSyncedDayRef.current = today
+      if (!isNative) return
       if (!cfg.enabled && !pagesLoadedRef.current) {
-        void refresh()
+        void refresh().catch(reportReadError)
         return
       }
       scheduleWidgetSync(
@@ -230,7 +308,35 @@ export function App() {
       unsub()
       cancelScheduledWidgetSync()
     }
-  }, [refresh])
+  }, [refresh, reportReadError])
+
+  // 明确退出编辑器时，草稿弹层可能还没有卸载。不要让它再次消费同一条返回事件。
+  const closeEditor = useCallback(() => {
+    if (!inEditor.current) return
+    inEditor.current = false
+    setEditor(null)
+    if (history.state?.editor) {
+      skipNextPopRef.current = true
+      history.back()
+    }
+  }, [])
+
+  const requestEditorExit = useCallback(async () => {
+    const key = editorKeyRef.current
+    const canLeave = editorCanLeave.current
+    if (leavingEditor.current || !key || !canLeave) return
+    leavingEditor.current = true
+    try {
+      if (!(await canLeave())) return
+      // 保存期间可能已经换页或打开了新的弹层。
+      if (key !== editorKeyRef.current || lockedRef.current || inReader.current || inCollection.current || backStackSize()) return
+      closeEditor()
+    } catch {
+      toast('这页未能保存，请检查存储空间后重试')
+    } finally {
+      leavingEditor.current = false
+    }
+  }, [closeEditor])
 
   // 浏览器后退（含 Android 上 PWA 的返回键）：有弹层/翻页阅读器先关，否则从编辑页回到首页
   useEffect(() => {
@@ -268,15 +374,15 @@ export function App() {
         setReaderDate(null)
         return
       }
-      if (inEditor.current && handleBack()) {
-        history.pushState({ editor: true }, '') // 这次后退只用来关弹层，把编辑页的历史记录补回去
-        return
+      if (inEditor.current) {
+        // 先补回编辑页的历史记录。保存成功后由 closeEditor 统一退出。
+        history.pushState({ editor: true }, '')
+        if (!handleBack()) void requestEditorExit()
       }
-      setEditor(null)
     }
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
-  }, [])
+  }, [requestEditorExit])
 
   // APK 里的实体 / 手势返回键：锁屏时直接退后台；否则关弹层/阅读器 → 退出编辑页 → 回到桌面
   useEffect(() => {
@@ -308,7 +414,7 @@ export function App() {
           setReaderDate(null)
           return
         }
-        if (inEditor.current) history.back()
+        if (inEditor.current) void requestEditorExit()
         else CapApp.minimizeApp()
       })
       if (gone) h.remove()
@@ -318,19 +424,14 @@ export function App() {
       gone = true
       remove?.()
     }
-  }, [])
+  }, [requestEditorExit])
 
-  // 空闲时预加载模型，拍第一张照片时就不用等；Android 原生壳确认热更新就绪并静默检查 EdgeOne 增量更新
+  // 只在用户选择照片或主动下载时预热模型，阅读和编辑手账不触发模型加载。
   useEffect(() => {
-    if (isNative) {
-      void notifyOtaReady()
-    }
-    const t = setTimeout(() => warmup(), 1500)
-    const otaTimer = isNative ? setTimeout(() => void checkAndDownloadOta({ silent: true }), 2600) : null
-    return () => {
-      clearTimeout(t)
-      if (otaTimer) clearTimeout(otaTimer)
-    }
+    if (!isNative) return
+    void notifyOtaReady()
+    const timer = setTimeout(() => void checkAndDownloadOta({ silent: true }), 2600)
+    return () => clearTimeout(timer)
   }, [])
 
   const open = useCallback((route: EditorRoute) => {
@@ -339,17 +440,43 @@ export function App() {
     requestPersist()
   }, [])
 
+  const resumeDraft = useCallback(async (id: string) => {
+    try {
+      const draft = await loadDraft<PhotoDraft>(id)
+      if (!draft || draft.id !== id || !draft.photos?.length) {
+        toast('这份草稿已不存在')
+        await refreshDirectory()
+        return
+      }
+      if (!inEditor.current && !lockedRef.current) open({ date: draft.date, draft })
+    } catch {
+      toast('草稿读取失败，请重试')
+    }
+  }, [open, refreshDirectory])
+
+  const consumeRoute = useCallback(() => {
+    setEditor((route) => {
+      if (!route || (!route.photos && !route.sticker && !route.draft)) return route
+      return { date: route.date }
+    })
+  }, [])
+
   const openReader = useCallback(
     async (d?: string) => {
-      const latest = await refresh()
-      const target = d ?? latest[0]?.date ?? pagesRef.current[0]?.date ?? dateKey()
-      if (!readerPushedHistoryRef.current) {
-        history.pushState({ reader: true }, '')
-        readerPushedHistoryRef.current = true
+      try {
+        if (inEditor.current) await refresh()
+        else await requireData()
+        const target = d ?? pagesRef.current[0]?.date ?? dateKey()
+        if (!readerPushedHistoryRef.current) {
+          history.pushState({ reader: true }, '')
+          readerPushedHistoryRef.current = true
+        }
+        setReaderDate(target)
+      } catch {
+        reportReadError()
       }
-      setReaderDate(target)
     },
-    [refresh],
+    [refresh, requireData, reportReadError],
   )
 
   const closeReader = useCallback(() => {
@@ -381,6 +508,7 @@ export function App() {
 
   const persistCollectionThumb = useCallback(async (col: CollectionRecord) => {
     try {
+      const { renderCollectionThumb } = await import('./lib/collection-render')
       const spec = computeSpecForRecord(col)
       const blob = await renderCollectionThumb(spec, col.paper)
       await saveCollectionThumb(col.id, blob)
@@ -391,13 +519,14 @@ export function App() {
 
   const handleCreateCollection = useCallback(
     async (col: CollectionRecord) => {
+      await requireData()
       await saveCollection(col)
       await persistCollectionThumb(col)
       const latest = await listCollections()
       setCollections(latest)
       openCollection(col)
     },
-    [openCollection, persistCollectionThumb],
+    [openCollection, persistCollectionThumb, requireData],
   )
 
   const handleUpdateCollection = useCallback(
@@ -479,24 +608,14 @@ export function App() {
   )
 
   const handleReaderUpdateComment = useCallback(
-    async (d: string, itemId: string, comment: string) => {
-      const p = await loadPage(d)
-      let changed = false
-      const items = p.items.map((it) => {
-        if (it.id === itemId && it.kind === 'sticker') {
-          changed = true
-          return { ...it, comment }
-        }
-        return it
-      })
-      if (!changed) return
-      await savePage({ ...p, items, updatedAt: Date.now() })
-      await refresh()
+    async (d: string, itemId: string, comment: string, source?: 'user' | 'auto') => {
+      if (!(await saveStickerComment(d, itemId, comment, source))) throw new Error('找不到这张贴纸')
+      await Promise.all([refreshDirectory(), refresh()])
       if (inEditor.current) {
         setEditorRev((r) => r + 1)
       }
     },
-    [refresh],
+    [refresh, refreshDirectory],
   )
 
   const openEditorClean = useCallback(
@@ -575,12 +694,13 @@ export function App() {
         return
       }
 
-      const latestPages = pagesLoadedRef.current && !inEditor.current ? pagesRef.current : await refresh()
+      await whenSaved()
+      const latestPage = await loadPage(targetDate)
       if (lockedRef.current) {
         pendingWidgetActionRef.current = link
         return
       }
-      const exists = latestPages.some((p) => p.date === targetDate && p.items.length > 0)
+      const exists = latestPage.items.length > 0
       if (exists) {
         openEditorClean({ date: targetDate })
       } else {
@@ -591,7 +711,7 @@ export function App() {
         toast('这一天的手账已经不在啦')
       }
     },
-    [closeCollection, closeReader, openEditorClean, refresh],
+    [closeCollection, closeReader, openEditorClean],
   )
 
   const runSharedImages = useCallback(
@@ -622,7 +742,7 @@ export function App() {
         return
       }
       runSharedImages(photos)
-    })
+    }, toast)
   }, [runSharedImages])
 
   useEffect(() => {
@@ -643,8 +763,15 @@ export function App() {
 
   const capture = async (source: 'camera' | 'album') => {
     setPicker(false)
-    const photos = await pickPhotos(source)
-    if (photos.length > 0) open({ date: dateKey(), photos })
+    try {
+      // 在选图器打开期间并行加载编辑器代码，保留浏览器要求的同步手势。
+      const picking = pickPhotos(source, toast)
+      void loadEditor().catch(() => undefined)
+      const photos = await picking
+      if (photos.length > 0) open({ date: dateKey(), photos })
+    } catch (error) {
+      toast(error instanceof Error ? error.message : '照片读取失败，请重试')
+    }
   }
 
   const hiddenStyle = locked
@@ -668,49 +795,70 @@ export function App() {
         aria-hidden={locked || undefined}
       >
         {editor ? (
-          <Editor
-            key={`${editor.date}:${editorRev}`}
-            date={editor.date}
-            pages={pages}
-            initialPhotos={editor.photos}
-            initialSticker={editor.sticker}
-            onSwitchDate={(date) => setEditor({ date })}
-            onOpenReader={(d) => void openReader(d)}
-            onGenerateSummary={generatePageSummary}
-            onBack={() => history.back()}
-          />
+          <Suspense fallback={<Loading />}>
+            <Editor
+              key={editorKey}
+              canLeaveRef={editorCanLeave}
+              date={editor.date}
+              summaries={summaries}
+              initialPhotos={editor.photos}
+              initialSticker={editor.sticker}
+              initialDraft={editor.draft}
+              onConsumed={consumeRoute}
+              onSwitchDate={(date) => setEditor({ date })}
+              onOpenReader={(d) => void openReader(d)}
+              onBack={closeEditor}
+            />
+          </Suspense>
         ) : (
           <div className="app">
-            <main className="scroll">
-              {tab === 'journal' && (
-                <Home
-                  pages={pages}
-                  library={library}
-                  collections={collections}
-                  onOpen={(date) => open({ date })}
-                  onCapture={() => setPicker(true)}
-                  onOpenReader={(d) => void openReader(d)}
-                  onOpenCollection={openCollection}
-                  onCreateCollection={handleCreateCollection}
-                  onDeleteCollection={handleDeleteCollection}
-                />
-              )}
-              {tab === 'stickers' && (
-                <Stickers
-                  library={library}
-                  pages={pages}
-                  onChange={refresh}
-                  onUse={(sticker) => open({ date: dateKey(), sticker })}
-                  onOpenPage={(date) => open({ date })}
-                  onUpdateSticker={async (imgId, patch) => {
-                    await updateStickerMeta(imgId, patch)
-                    await refresh()
-                  }}
-                  onCapture={() => setPicker(true)}
-                />
-              )}
-              {tab === 'me' && <Me pages={pages} library={library} onChange={refresh} />}
-            </main>
+            <Suspense fallback={<Loading />}>
+              <main className="scroll" key={tab}>
+                {(tab === 'journal' ? !directoryReady : !dataReady) ? (
+                  loadError ? (
+                    <div className="home-empty-filter">
+                      <p>本机手账读取失败</p>
+                      <button className="btn" onClick={refreshAll}>重新读取</button>
+                    </div>
+                  ) : <Loading />
+                ) : tab === 'journal' ? (
+                  <Home
+                    summaries={summaries}
+                    draftIds={draftIds}
+                    onResumeDraft={(id) => void resumeDraft(id)}
+                    onRequireData={requireData}
+                    weekly={
+                      <WeeklyStory
+                        summaries={summaries}
+                        onRead={(d) => void openReader(d)}
+                        onCreate={handleCreateCollection}
+                      />
+                    }
+                    pages={pages}
+                    library={library}
+                    collections={collections}
+                    onOpen={(date) => open({ date })}
+                    onCapture={(source) => source ? void capture(source) : setPicker(true)}
+                    onOpenReader={(d) => void openReader(d)}
+                    onOpenCollection={openCollection}
+                    onCreateCollection={handleCreateCollection}
+                    onDeleteCollection={handleDeleteCollection}
+                  />
+                ) : tab === 'stickers' ? (
+                  <Stickers
+                    library={library}
+                    pages={pages}
+                    onChange={refreshAll}
+                    onUse={(sticker) => open({ date: dateKey(), sticker })}
+                    onOpenPage={(date) => void openReader(date)}
+                    onUpdateSticker={async (imgId, patch) => { await updateStickerMeta(imgId, patch) }}
+                    onCapture={() => setPicker(true)}
+                  />
+                ) : (
+                  <Me pages={pages} library={library} onChange={refreshAll} />
+                )}
+              </main>
+            </Suspense>
 
             <nav className="tabbar">
               <button className={tab === 'journal' ? 'on' : ''} onClick={() => setTab('journal')}>
@@ -719,7 +867,7 @@ export function App() {
                 </span>
                 手账
               </button>
-              <button className={tab === 'stickers' ? 'on' : ''} onClick={() => setTab('stickers')}>
+              <button className={tab === 'stickers' ? 'on' : ''} onClick={() => startTransition(() => setTab('stickers'))}>
                 <span>
                   <Icon name="stickers" size={22} active={tab === 'stickers'} />
                 </span>
@@ -728,7 +876,7 @@ export function App() {
               <button className="fab" onClick={() => setPicker(true)} aria-label="拍照记一笔">
                 <Icon name="camera" size={26} />
               </button>
-              <button className={tab === 'me' ? 'on' : ''} onClick={() => setTab('me')}>
+              <button className={tab === 'me' ? 'on' : ''} onClick={() => startTransition(() => setTab('me'))}>
                 <span>
                   <Icon name="me" size={22} active={tab === 'me'} />
                 </span>
@@ -758,28 +906,30 @@ export function App() {
           </div>
         )}
 
-        {readerDate !== null && (
-          <FlipbookReader
-            pages={pages}
-            library={library}
-            initialDate={readerDate}
-            onEditPage={handleReaderEditPage}
-            onUpdateComment={handleReaderUpdateComment}
-            onClose={closeReader}
-          />
-        )}
+        <Suspense fallback={<Loading />}>
+          {readerDate !== null && (
+            <FlipbookReader
+              pages={pages}
+              library={library}
+              initialDate={readerDate}
+              onEditPage={handleReaderEditPage}
+              onUpdateComment={handleReaderUpdateComment}
+              onClose={closeReader}
+            />
+          )}
 
-        {activeCollection !== null && (
-          <CollectionShowcase
-            collection={activeCollection}
-            pages={pages}
-            library={library}
-            onUpdate={handleUpdateCollection}
-            onDelete={handleDeleteCollection}
-            onOpenPage={handleCollectionOpenPage}
-            onClose={closeCollection}
-          />
-        )}
+          {activeCollection !== null && (
+            <CollectionShowcase
+              collection={activeCollection}
+              pages={pages}
+              library={library}
+              onUpdate={handleUpdateCollection}
+              onDelete={handleDeleteCollection}
+              onOpenPage={handleCollectionOpenPage}
+              onClose={closeCollection}
+            />
+          )}
+        </Suspense>
       </div>
 
       {locked && (
@@ -790,7 +940,7 @@ export function App() {
           }}
         />
       )}
-      {ota.supported && !locked && (ota.phase === 'ready' || ota.phase === 'applying') && !ota.bannerDismissed && (
+      {ota.supported && !locked && !editing && (ota.phase === 'ready' || ota.phase === 'applying') && !ota.bannerDismissed && (
         <div className="ota-banner" role="status" aria-live="polite">
           <div className="ota-banner-copy">
             <div className="ota-banner-title">

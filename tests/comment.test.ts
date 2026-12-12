@@ -91,6 +91,22 @@ describe('comment generation & reroll deduplication', () => {
       expect(line).not.toMatch(/深夜加餐|这么晚了|夜深了|周日|周末/)
     }
   })
+
+  it('counts by journal day before photo time and import time, ignoring later backfills', () => {
+    const createdAt = new Date(2026, 10, 2).getTime()
+    const capturedAt = new Date(2026, 4, 12).getTime()
+    const line = generateComment({
+      thing: inferThingFromCustomName('拉面'),
+      pageDate: '2026-05-15',
+      library: [
+        { label: '拉面', journalDate: '2026-05-10', createdAt },
+        { label: '拉面', journalDate: '2026-04-01', capturedAt, createdAt },
+        { label: '拉面', journalDate: '2026-05-16', capturedAt, createdAt },
+        { label: '拉面', capturedAt, createdAt },
+      ],
+    })
+    expect(line).toContain('第 3 次')
+  })
 })
 
 describe('semantic slot safety', () => {
@@ -260,6 +276,16 @@ describe('inferThingFromCustomName & zh-dict & library memory', () => {
       { name: '拉面', category: 'food', prob: 0.02 },
     ])
     expect(low.thing).toBeNull()
+  })
+
+  it('keeps near-tied concepts selectable without pre-filling a name', () => {
+    const result = resolveThing([
+      { name: '橘猫', category: 'cat', prob: 0.45 },
+      { name: '狐狸', category: 'animal', prob: 0.43 },
+    ])
+    expect(result.thing).toBeNull()
+    expect(result.candidates.map((c) => c.name)).toEqual(['橘猫', '狐狸'])
+    expect(inferThingFromCustomName('煤球', [{ label: '煤球', category: 'cat', labelSource: 'auto' }])?.category).toBe('generic')
   })
 })
 

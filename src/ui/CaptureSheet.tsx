@@ -1,5 +1,5 @@
-// 拍照之后的流程：抠出主体（支持手动修边/抠图）→ 做成贴纸 → 认出是什么、结合语境写评语 → 确认贴到手账
-import { useEffect, useMemo, useRef, useState } from 'react'
+// 单张精修只负责当前选择。导入调度、日期分组与提交由整页草稿管理。
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   VAGUE_NAMES,
   generateComment,
@@ -11,19 +11,21 @@ import {
 import type { CommentContext, CommentPersona, VibeKey } from '../ai/comment'
 import {
   createFallbackCutoutResult,
-  cutout,
   decodePhoto,
-  makeSticker,
-  rebuildCutoutFromMask,
+  makeStickerAsync,
+  rebuildCutoutFromMaskAsync,
   runBoxRecut,
   stickerBlob,
 } from '../ai/cutout'
 import type { CandidateBlob, DetailedCutoutResult, StickerStyle } from '../ai/cutout'
 import { recognizeSubject } from '../ai/recognize'
-import type { RecognizeSubjectResult } from '../ai/recognize'
+import { extractCandidateBlobs } from '../ai/mask-refine'
+import type { CaptureResult } from './capture/draft'
+import { expandMask, packMask } from './capture/recipe'
+import { sampleStickerShape } from './editor/auto-layout'
 import type { Thing } from '../ai/taxonomy'
 import { useBack } from '../lib/backstack'
-import { cnDate, dateKey } from '../lib/dates'
+import { dateKey } from '../lib/dates'
 import { resolvePhotoTime } from '../lib/exif'
 import type { MoodKey, StickerMeta, WeatherKey } from '../lib/types'
 import { MaskEditor } from './MaskEditor'
@@ -32,19 +34,6 @@ import './capture-extra.css'
 import { Sparkles, flash, spin, useTilt } from './fx'
 import { Icon, ScanFrameSvg, ThingIcon } from './icons'
 
-export interface CaptureResult {
-  blob: Blob
-  w: number
-  h: number
-  style: StickerStyle
-  thing: Thing | null
-  comment: string
-  /** 主体视觉特征紧凑向量（Int8 Base64），用于个人贴纸记忆 k-NN 检索 */
-  embed?: string
-  /** 目标手账页日期（YYYY-MM-DD）；若用户切换为照片 EXIF 拍摄日，则与当前编辑页不同 */
-  targetDate?: string
-}
-
 interface Props {
   photo: Blob
   library: StickerMeta[]
@@ -52,12 +41,10 @@ interface Props {
   weather?: WeatherKey
   mood?: MoodKey
   recentComments?: string[]
-  /** 批量队列中的当前序号（从 0 开始） */
-  queueIndex?: number
-  /** 批量队列总张数 */
-  queueTotal?: number
+  initial: CaptureResult
+  editingVersion?: boolean
   onCancel: () => void
-  onDone: (r: CaptureResult) => void
+  onDone: (r: CaptureResult) => void | Promise<void>
 }
 
 type Phase = 'decode' | 'cutout' | 'think' | 'ready' | 'error'
@@ -96,36 +83,31 @@ export function CaptureSheet({
   weather,
   mood,
   recentComments,
-  queueIndex,
-  queueTotal,
+  initial,
+  editingVersion,
   onCancel,
   onDone,
 }: Props) {
-  useBack(onCancel)
+  useBack(() => { if (!busy) onCancel() })
   const [phase, setPhase] = useState<Phase>('decode')
   const [error, setError] = useState('')
   const [note, setNote] = useState('')
-  const [slow, setSlow] = useState(false)
-  const [style, setStyle] = useState<StickerStyle>('outline')
-  const [thing, setThing] = useState<Thing | null>(null)
-  const [candidates, setCandidates] = useState<Thing[]>([])
-  const [vibe, setVibe] = useState<VibeKey | null>(null)
-  const [embed, setEmbed] = useState<string | undefined>(undefined)
-  const [fromMemory, setFromMemory] = useState(false)
-  const [comment, setComment] = useState('')
+  const [confirmed, setConfirmed] = useState(!!initial.confirmed)
+  const [style, setStyle] = useState<StickerStyle>(initial.style)
+  const [thing, setThing] = useState<Thing | null>(initial.thing)
+  const [candidates, setCandidates] = useState<Thing[]>(() => initial.candidates?.length ? initial.candidates : initial.thing ? [initial.thing] : [])
+  const [vibe, setVibe] = useState<VibeKey | null>(initial.vibe ?? null)
+  const [embed, setEmbed] = useState<string | undefined>(initial.embed)
+  const [fromMemory, setFromMemory] = useState(Boolean(initial.thing?.traits?.fromMemory))
+  const [comment, setComment] = useState(initial.comment)
   const [persona, setPersona] = useState<CommentPersona>(() => getCommentPersona())
-  const [showPolaroidMark, setShowPolaroidMark] = useState(true)
+  const [showPolaroidMark, setShowPolaroidMark] = useState(!!initial.mark)
   /** 评语被手动改过之后，换识别结果或切换目标日期时就不再自动覆盖 */
-  const [touched, setTouched] = useState(false)
+  const [touched, setTouched] = useState(!!initial.handwritten)
   const [naming, setNaming] = useState(false)
-  const [custom, setCustom] = useState('')
+  const [custom, setCustom] = useState(initial.confirmed ? initial.thing?.name ?? '' : '')
   const [editingMask, setEditingMask] = useState(false)
   const [busy, setBusy] = useState(false)
-  /** 照片 EXIF 拍摄日期（YYYY-MM-DD）；仅当与当前页不同且不在未来时提供切换 */
-  const [exifDateKey, setExifDateKey] = useState<string | null>(null)
-  /** 用户当前选择的目标手账页日期 */
-  const [targetDate, setTargetDate] = useState<string | undefined>(pageDate)
-
   const work = useRef<{ photo: HTMLCanvasElement; res: DetailedCutoutResult } | null>(null)
   const timeRef = useRef<{ date: Date; hasExactHour: boolean; exifDate: Date | null }>({
     date: new Date(),
@@ -136,9 +118,7 @@ export function CaptureSheet({
   const recogSeq = useRef(0)
   const [version, setVersion] = useState(0)
 
-  const todayKey = dateKey()
-  const basePageDate = pageDate ?? todayKey
-  const activeTargetDate = targetDate ?? basePageDate
+  const activeTargetDate = pageDate ?? dateKey()
 
   useEffect(() => {
     aliveRef.current = true
@@ -163,18 +143,15 @@ export function CaptureSheet({
   const buildCommentCtx = (
     nextThing: Thing | null,
     nextVibe: VibeKey | null = vibe,
-    nextTargetDate: string | undefined = targetDate,
     nextPersona: CommentPersona = persona,
   ): CommentContext => {
-    const effectiveDate = nextTargetDate ?? pageDate
-    const useExifTarget = Boolean(exifDateKey && effectiveDate === exifDateKey && timeRef.current.exifDate)
     return {
       thing: nextThing,
-      now: useExifTarget ? timeRef.current.exifDate! : timeRef.current.date,
-      pageDate: effectiveDate,
-      hasExactHour: useExifTarget ? true : timeRef.current.hasExactHour,
-      weather: useExifTarget ? undefined : weather,
-      mood: useExifTarget ? undefined : mood,
+      now: timeRef.current.date,
+      pageDate,
+      hasExactHour: timeRef.current.hasExactHour,
+      weather,
+      mood,
       vibe: nextVibe,
       library,
       recentComments,
@@ -184,131 +161,94 @@ export function CaptureSheet({
 
   useEffect(() => {
     let alive = true
-    recogSeq.current++
-    setPhase('decode')
-    setError('')
-    setNote('')
-    setSlow(false)
-    setStyle('outline')
-    setThing(null)
-    setCandidates([])
-    setVibe(null)
-    setEmbed(undefined)
-    setFromMemory(false)
-    setTouched(false)
-    setNaming(false)
-    setCustom('')
-    setEditingMask(false)
-    setBusy(false)
-    setExifDateKey(null)
-    setTargetDate(pageDate)
-    const slowTimer = setTimeout(() => alive && setSlow(true), 3500)
-    ;(async () => {
-      try {
-        const [canvas, timeInfo] = await Promise.all([
-          decodePhoto(photo),
-          resolvePhotoTime(photo, pageDate),
-        ])
-        if (!alive) return
-        timeRef.current = {
-          date: timeInfo.date,
-          hasExactHour: timeInfo.hasExactHour,
-          exifDate: timeInfo.exifDate,
-        }
-        const nowTodayKey = dateKey()
-        const currentPageKey = pageDate ?? nowTodayKey
-        const parsedExifKey = timeInfo.exifDate ? dateKey(timeInfo.exifDate) : null
-        if (parsedExifKey && parsedExifKey !== currentPageKey && parsedExifKey <= nowTodayKey) {
-          setExifDateKey(parsedExifKey)
-        }
-        setPhase('cutout')
-        let res: DetailedCutoutResult
-        try {
-          res = await cutout(canvas)
-          if (!res.ok) setNote('没找到明显的主体，先做成拍立得啦，也可以点右下角手动抠出来')
-        } catch (e) {
-          console.warn('[cutout]', e)
-          res = createFallbackCutoutResult(canvas)
-          setNote('抠图模块没加载成功，先做成拍立得啦，也可以点右下角手动抠出来')
-        }
-        if (!alive) return
-        if (!res.ok) setStyle('polaroid')
-        setPhase('think')
-        let found: RecognizeSubjectResult = { thing: null, candidates: [] }
-        try {
-          found = await recognizeSubject(canvas, res, { library })
-        } catch (e) {
-          console.warn('[recognize]', e)
-        }
-        if (!alive) return
-        const resolvedVibe = found.vibe ?? null
-        work.current = { photo: canvas, res }
-        setThing(found.thing)
-        setCandidates(found.candidates)
-        setVibe(resolvedVibe)
-        setEmbed(found.embed)
-        setFromMemory(Boolean(found.fromMemory && found.thing))
-        setComment(
-          generateComment({
-            thing: found.thing,
-            now: timeInfo.date,
-            pageDate,
-            hasExactHour: timeInfo.hasExactHour,
-            weather,
-            mood,
-            vibe: resolvedVibe,
-            library,
-            recentComments,
-            persona: getCommentPersona(),
-          }),
-        )
-        setVersion((v) => v + 1)
-        setPhase('ready')
-      } catch (e) {
-        if (!alive) return
-        setError(e instanceof Error ? e.message : '处理失败了')
-        setPhase('error')
-      } finally {
-        clearTimeout(slowTimer)
+    void Promise.all([decodePhoto(photo), resolvePhotoTime(photo, pageDate)]).then(async ([canvas, time]) => {
+      if (!alive) return
+      const { mask } = initial
+      const alpha = expandMask(mask)
+      const { blobs } = extractCandidateBlobs(alpha.slice(), mask.width, mask.height)
+      const res = mask.ok
+        ? await rebuildCutoutFromMaskAsync(canvas, alpha, mask.width, mask.height, blobs, false)
+        : createFallbackCutoutResult(canvas, alpha, mask.width, mask.height, blobs)
+      if (!alive) return
+      if (!res.ok) {
+        setStyle('polaroid')
+        setNote('保留了完整画面。也可以手动选出你想贴的部分。')
       }
-    })()
-    return () => {
-      alive = false
-      clearTimeout(slowTimer)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [photo])
+      timeRef.current = time
+      work.current = { photo: canvas, res }
+      setVersion((v) => v + 1)
+      setPhase('ready')
+    }).catch(() => {
+      if (!alive) return
+      setError('无法读取编辑素材')
+      setPhase('error')
+    })
+    return () => { alive = false }
+  }, [photo, pageDate, initial])
 
   const polaroidCaption = useMemo(() => {
+    if (style !== 'polaroid' || !showPolaroidMark) return undefined
     const typed = custom.trim()
     if (typed) return typed
     const name = thing?.name.trim() ?? ''
     if (!name || VAGUE_NAMES.has(name)) return undefined
     return name
-  }, [custom, thing])
+  }, [custom, thing, style, showPolaroidMark])
 
   const isPolaroidView = style === 'polaroid' || Boolean(work.current && !work.current.res.ok)
   const polaroidDateText = formatPolaroidDate(activeTargetDate)
 
-  // 当前样式的贴纸预览
-  const sticker = useMemo(() => {
+  // 异步制作白边，连续切换时只接受当前选择的结果。
+  const renderKey = JSON.stringify([version, style, showPolaroidMark, polaroidDateText, polaroidCaption])
+  const [sticker, setSticker] = useState<{ canvas: HTMLCanvasElement; key: string } | null>(null)
+  useEffect(() => {
     const w = work.current
-    if (!w) return null
-    const usePolaroidOpts = style === 'polaroid' || !w.res.ok
-    const canvas = makeSticker(
-      w.photo,
-      w.res,
-      style,
-      usePolaroidOpts && showPolaroidMark
-        ? { polaroidDate: polaroidDateText, polaroidCaption }
-        : undefined,
-    )
-    return { canvas, url: canvas.toDataURL('image/png') }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [style, version, showPolaroidMark, polaroidDateText, polaroidCaption])
+    if (!w) return
+    let stale = false
+    const opts = isPolaroidView && showPolaroidMark ? { polaroidDate: polaroidDateText, polaroidCaption } : undefined
+    void makeStickerAsync(w.photo, w.res, style, opts).then((canvas) => {
+      if (!stale) setSticker({ canvas, key: renderKey })
+    }).catch(() => {
+      if (stale) return
+      setError('这张贴纸未能生成，请重新打开')
+      setPhase('error')
+    })
+    return () => { stale = true }
+  }, [renderKey, style, isPolaroidView, polaroidCaption, polaroidDateText, showPolaroidMark])
+  const drawPreview = useCallback((el: HTMLCanvasElement | null) => {
+    if (!el || !sticker) return
+    const ctx = el.getContext('2d')
+    ctx?.clearRect(0, 0, el.width, el.height)
+    ctx?.drawImage(sticker.canvas, 0, 0)
+  }, [sticker])
+
+  // 直接预览画布，反光层异步生成小图蒙版，不在键入名称时同步编码 PNG。
+  const [shine, setShine] = useState('')
+  useEffect(() => {
+    if (!sticker) return
+    let disposed = false
+    let url = ''
+    setShine('')
+    const mask = document.createElement('canvas')
+    mask.width = 128
+    mask.height = Math.min(512, Math.max(1, Math.round(128 * sticker.canvas.height / sticker.canvas.width)))
+    mask.getContext('2d')?.drawImage(sticker.canvas, 0, 0, mask.width, mask.height)
+    mask.toBlob((blob) => {
+      if (blob && !disposed) {
+        url = URL.createObjectURL(blob)
+        setShine(url)
+      }
+    })
+    return () => {
+      disposed = true
+      if (url) URL.revokeObjectURL(url)
+    }
+  }, [sticker])
 
   /** 纠正识别结果：评语没被手动改过的话，跟着重写一句 */
   const choose = (next: Thing | null, isMemory = false) => {
+    recogSeq.current++
+    setConfirmed(!!next)
     setThing(next)
     setFromMemory(isMemory)
     setNaming(false)
@@ -322,14 +262,21 @@ export function CaptureSheet({
       return
     }
     // MaskEditor 已在工作分辨率实时完成局部精修与所见即所得确认，提交时关闭全局 snapEdges 避免覆盖手动修补
-    const nextRes = rebuildCutoutFromMask(
+    const revision = ++recogSeq.current
+    const nextRes = await rebuildCutoutFromMaskAsync(
       w.photo,
       editedMask,
       w.res.maskW,
       w.res.maskH,
       updatedBlobs ?? w.res.blobs,
       false,
-    )
+    ).catch(() => null)
+    if (!aliveRef.current || revision !== recogSeq.current) return
+    if (!nextRes) {
+      setEditingMask(false)
+      setNote('修边失败，已保留之前的贴纸')
+      return
+    }
     w.res = nextRes
     if (nextRes.ok) {
       if (style === 'polaroid') setStyle('outline')
@@ -341,6 +288,7 @@ export function CaptureSheet({
     setVersion((v) => v + 1)
     setEditingMask(false)
 
+    setEmbed(undefined)
     const seqId = ++recogSeq.current
     try {
       const found = await recognizeSubject(w.photo, nextRes, { library })
@@ -349,7 +297,7 @@ export function CaptureSheet({
       setEmbed(found.embed)
       setVibe(nextVibe)
       setCandidates(found.candidates)
-      if (!touched && !custom.trim()) {
+      if (!touched && !confirmed && !custom.trim()) {
         setThing(found.thing)
         setFromMemory(Boolean(found.fromMemory && found.thing))
         setComment(generateComment(buildCommentCtx(found.thing, nextVibe)))
@@ -366,25 +314,17 @@ export function CaptureSheet({
   }
 
   const switchPersona = (nextPersona: CommentPersona) => {
+    recogSeq.current++
     setPersona(nextPersona)
     setCommentPersona(nextPersona)
-    setComment(rerollComment(comment, buildCommentCtx(thing, vibe, targetDate, nextPersona)))
+    setComment(rerollComment(comment, buildCommentCtx(thing, vibe, nextPersona)))
     setTouched(false)
     spin(diceRef.current)
     flash(commentRef.current)
   }
 
-  const switchTargetDate = (nextDate: string) => {
-    if (nextDate === activeTargetDate) return
-    setTargetDate(nextDate)
-    if (!touched) {
-      setComment(generateComment(buildCommentCtx(thing, vibe, nextDate)))
-      flash(commentRef.current)
-    }
-  }
-
   const confirm = async () => {
-    if (!sticker || busy) return
+    if (!sticker || sticker.key !== renderKey || busy) return
     setBusy(true)
     try {
       const blob = await stickerBlob(sticker.canvas)
@@ -394,7 +334,7 @@ export function CaptureSheet({
             ? inferThingFromCustomName(thing.name.trim(), library)
             : { ...thing, name: thing.name.trim() }
           : null
-      onDone({
+      await onDone({
         blob,
         w: sticker.canvas.width,
         h: sticker.canvas.height,
@@ -402,32 +342,26 @@ export function CaptureSheet({
         thing: finalThing,
         comment: comment.trim(),
         embed,
-        targetDate: targetDate ?? pageDate,
+        confirmed, candidates, handwritten: touched, vibe: vibe ?? undefined,
+        mask: packMask(work.current!.res), shape: sampleStickerShape(sticker.canvas), mark: showPolaroidMark,
       })
     } catch (e) {
       setBusy(false)
-      setError(e instanceof Error ? e.message : '贴纸生成失败')
-      setPhase('error')
+      setNote(e instanceof Error ? e.message : '贴纸生成失败，请重试')
     }
   }
 
   return (
     <div className="capture">
       <header className="topbar">
-        <button className="tb-btn" onClick={onCancel}>
+        <button className="tb-btn" onClick={onCancel} disabled={busy}>
           取消
         </button>
-        <div className="tb-title">做贴纸</div>
-        {queueTotal && queueTotal > 1 ? (
-          <span className="capture-queue-pill" aria-live="polite">
-            第 {(queueIndex ?? 0) + 1} / {queueTotal} 张
-          </span>
-        ) : (
-          <span className="tb-btn ghost" />
-        )}
+        <div className="tb-title">{editingVersion ? '重新制作' : '修改贴纸'}</div>
+        <span className="tb-btn ghost" />
       </header>
 
-      {phase !== 'ready' && phase !== 'error' && (
+      {(!sticker || phase !== 'ready') && phase !== 'error' && (
         <div className="capture-loading">
           <div className={'scan ' + phase}>
             {photoUrl && <img src={photoUrl} alt="" draggable={false} onError={() => setPhotoUrl(null)} />}
@@ -440,14 +374,14 @@ export function CaptureSheet({
             </span>
           </div>
           <div className="loading-text" key={phase}>
-            {PHASE_TEXT[phase]}
+            {PHASE_TEXT[phase] || '正在制作预览…'}
           </div>
           <div className="phase-steps" aria-hidden>
             {(['decode', 'cutout', 'think'] as Phase[]).map((p, i, all) => (
               <i key={p} className={p === phase ? 'on' : all.indexOf(phase) > i ? 'done' : ''} />
             ))}
           </div>
-          {slow && <div className="loading-sub">第一次用要加载端侧抠图与识别模型（约 40MB），之后就快了</div>}
+
         </div>
       )}
 
@@ -476,11 +410,10 @@ export function CaptureSheet({
                   width: `min(78cqw, calc(84cqh * ${(sticker.canvas.width / sticker.canvas.height).toFixed(4)}))`,
                 }}
               >
-                <img className="preview-sticker" src={sticker.url} alt="贴纸预览" draggable={false} />
-                <i
-                  className="holo"
-                  style={{ maskImage: `url("${sticker.url}")`, WebkitMaskImage: `url("${sticker.url}")` }}
-                />
+                <canvas className="preview-sticker" aria-label="贴纸预览"
+                  width={sticker.canvas.width} height={sticker.canvas.height}
+                  ref={drawPreview} />
+                {shine && <i className="holo" style={{ maskImage: 'url(' + shine + ')', WebkitMaskImage: 'url(' + shine + ')' }} />}
               </div>
               <Sparkles key={version} x="50%" y="50%" size={1.3} delay={220} />
               <button
@@ -530,12 +463,12 @@ export function CaptureSheet({
 
             <div className="section-title">
               <span className="sec-title-left">
-                这是
+                {confirmed ? '你确认的名字' : '选择或填写名字'}
                 {fromMemory && thing && <em className="mem-badge">记得你的「{thing.name}」</em>}
               </span>
             </div>
             <div className="guess-chips">
-              {candidates.map((c) => (
+              {candidates.filter((c) => !custom || c.name !== custom).map((c) => (
                 <button
                   key={c.category + ':' + c.name}
                   className={!naming && !custom && thing?.category === c.category && thing?.name === c.name ? 'on' : ''}
@@ -557,6 +490,8 @@ export function CaptureSheet({
                   value={custom}
                   onChange={(e) => {
                     const v = e.target.value
+                    recogSeq.current++
+                    setConfirmed(!!v.trim())
                     setCustom(v)
                     const trimmed = v.trim()
                     setFromMemory(false)
@@ -633,6 +568,7 @@ export function CaptureSheet({
                 type="button"
                 className="link"
                 onClick={() => {
+                  recogSeq.current++
                   setComment(rerollComment(comment, buildCommentCtx(thing)))
                   setTouched(false)
                   spin(diceRef.current)
@@ -653,6 +589,7 @@ export function CaptureSheet({
               placeholder="写一句评语…"
               value={comment}
               onChange={(e) => {
+                recogSeq.current++
                 setComment(e.target.value)
                 setTouched(true)
               }}
@@ -660,30 +597,8 @@ export function CaptureSheet({
             <div className="hint">贴上去之后，点一下贴纸就能看大图和这句评语</div>
           </div>
           <div className="capture-foot">
-            {exifDateKey && (
-              <div className="capture-date-bar" role="radiogroup" aria-label="选择贴入日期">
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={activeTargetDate !== exifDateKey}
-                  className={'capture-date-opt' + (activeTargetDate !== exifDateKey ? ' on' : '')}
-                  onClick={() => switchTargetDate(basePageDate)}
-                >
-                  {basePageDate === todayKey ? '贴到今天' : `贴到当前页 (${cnDate(basePageDate)})`}
-                </button>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={activeTargetDate === exifDateKey}
-                  className={'capture-date-opt exif' + (activeTargetDate === exifDateKey ? ' on' : '')}
-                  onClick={() => switchTargetDate(exifDateKey)}
-                >
-                  贴到拍摄日 ({cnDate(exifDateKey)})
-                </button>
-              </div>
-            )}
-            <button className="btn primary big" disabled={busy} onClick={confirm}>
-              贴到手账
+            <button className="btn primary big" disabled={busy || sticker.key !== renderKey} onClick={confirm}>
+              {busy ? '正在保存…' : editingVersion ? '另存新版并替换本张' : '完成修改'}
             </button>
           </div>
         </>
@@ -697,7 +612,7 @@ export function CaptureSheet({
           maskH={work.current.res.maskH}
           blobs={work.current.res.blobs}
           onBoxRecut={handleBoxRecut}
-          onCancel={() => setEditingMask(false)}
+          onCancel={() => { recogSeq.current++; setEditingMask(false) }}
           onApply={handleMaskApply}
         />
       )}

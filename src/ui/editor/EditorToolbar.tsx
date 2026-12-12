@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { cnDate, dateKey, parseKey, weekday } from '../../lib/dates'
 import type { Item, StickerItem } from '../../lib/types'
+import { useBack } from '../../lib/backstack'
 import { Sheet } from '../common'
 import { Icon } from '../icons'
 import { LAYOUT_PRESETS } from './auto-layout'
@@ -308,6 +309,7 @@ export interface EditorSelectedBarProps {
   canPinComment: boolean
   onEditTip: () => void
   onViewSticker: () => void
+  onRemake?: () => void
   onPinComment: (st: StickerItem) => void
   onToggleLock: () => void
   onToggleFlipX: () => void
@@ -323,6 +325,7 @@ export function EditorSelectedBar({
   canPinComment,
   onEditTip,
   onViewSticker,
+  onRemake,
   onPinComment,
   onToggleLock,
   onToggleFlipX,
@@ -365,6 +368,12 @@ export function EditorSelectedBar({
             onClick={() => setMoreOpen(false)}
           />
           <div className="selected-more-pop" role="menu" aria-label="更多元素操作">
+            {onRemake && (
+              <button type="button" role="menuitem" className="selected-more-item" disabled={locked} onClick={runPrimary(onRemake)}>
+                <span><Icon name="scissors" size={20} /></span>
+                重新制作
+              </button>
+            )}
             {showFlipInMore && (
               <button
                 type="button"
@@ -494,6 +503,7 @@ export interface EditorMainBarProps {
   onOpenLayout: () => void
   onOpenPaper: () => void
   onOpenMood: () => void
+  onGenerateSummary: () => void
 }
 
 export function EditorMainBar({
@@ -504,18 +514,34 @@ export function EditorMainBar({
   onOpenLayout,
   onOpenPaper,
   onOpenMood,
+  onGenerateSummary,
 }: EditorMainBarProps) {
+  const [more, setMore] = useState(false)
+  const choose = (fn: () => void) => () => {
+    setMore(false)
+    fn()
+  }
   return (
-    <nav className="toolbar main-bar" key="main">
-      <Tool icon={<Icon name="camera" size={20} />} label="拍照" primary onClick={() => onTakePhoto('camera')} />
-      <Tool icon={<Icon name="album" size={20} />} label="相册" onClick={() => onTakePhoto('album')} />
-      <Tool icon={<Icon name="stickers" size={20} />} label="贴纸" onClick={onOpenLibrary} />
-      <Tool icon={<Icon name="text" size={20} />} label="文字" onClick={onAddText} />
-      <Tool icon={<Icon name="pen" size={20} />} label="画笔" onClick={onEnterDraw} />
-      <Tool icon={<LayoutIcon size={20} />} label="排版" onClick={onOpenLayout} />
-      <Tool icon={<Icon name="paper" size={20} />} label="纸张" onClick={onOpenPaper} />
-      <Tool icon={<Icon name="mood" size={20} />} label="心情" onClick={onOpenMood} />
-    </nav>
+    <>
+      <nav className="toolbar main-bar" key="main">
+        <Tool icon={<Icon name="camera" size={20} />} label="拍照" primary onClick={() => onTakePhoto('camera')} />
+        <Tool icon={<Icon name="album" size={20} />} label="相册" onClick={() => onTakePhoto('album')} />
+        <Tool icon={<Icon name="stickers" size={20} />} label="贴纸" onClick={onOpenLibrary} />
+        <Tool icon={<Icon name="text" size={20} />} label="文字" onClick={onAddText} />
+        <Tool icon={<LayoutIcon size={20} />} label="排版" onClick={onOpenLayout} />
+        <Tool icon={<MoreIcon size={20} />} label="更多" onClick={() => setMore(true)} />
+      </nav>
+      {more && (
+        <Sheet title="装点手账" onClose={() => setMore(false)}>
+          <div className="page-tools">
+            <Tool icon={<Icon name="pen" size={23} />} label="画笔" onClick={choose(onEnterDraw)} />
+            <Tool icon={<Icon name="paper" size={23} />} label="纸张" onClick={choose(onOpenPaper)} />
+            <Tool icon={<Icon name="mood" size={23} />} label="天气与心情" onClick={choose(onOpenMood)} />
+            <Tool icon={<Icon name="sparkles" size={23} />} label="今日小结" onClick={choose(onGenerateSummary)} />
+          </div>
+        </Sheet>
+      )}
+    </>
   )
 }
 
@@ -567,7 +593,7 @@ export interface LayoutSheetProps {
   lastPreset: LayoutPreset | null
   canUndo: boolean
   onApplyPreset: (preset: LayoutPreset) => void
-  onGenerateSummary: () => void
+  onConfirm: () => void
   onUndo: () => void
   onClose: () => void
 }
@@ -578,12 +604,13 @@ export function LayoutSheet({
   lastPreset,
   canUndo,
   onApplyPreset,
-  onGenerateSummary,
+  onConfirm,
   onUndo,
   onClose,
 }: LayoutSheetProps) {
+  useBack(onClose)
   return (
-    <Sheet title="一键排版" onClose={onClose}>
+    <section className="layout-dock" aria-label="一键排版">
       <div className="layout-preset-grid">
         {LAYOUT_PRESETS.map((p) => (
           <button
@@ -606,26 +633,16 @@ export function LayoutSheet({
         <p className="layout-note">已锁定的元素与手绘涂鸦会保持原位不动</p>
       ) : null}
 
-      <button type="button" className="summary-trigger-card" onClick={onGenerateSummary}>
-        <span className="summary-trigger-ic" aria-hidden="true">
-          <Icon name="sparkles" size={18} active />
-        </span>
-        <span className="summary-trigger-body">
-          <b>今日小结</b>
-          <em>根据今天贴纸与心情，贴上一句手账日签</em>
-        </span>
-        <Icon name="chevron-right" size={15} />
-      </button>
-
       <div className="layout-sheet-foot">
+        <button type="button" className="btn small" onClick={onClose}>取消</button>
         <button type="button" className="btn small ghost-outline" disabled={!canUndo} onClick={onUndo}>
           <Icon name="undo" size={14} />
           撤销排版
         </button>
-        <button type="button" className="btn small primary-pill" onClick={onClose}>
+        <button type="button" className="btn small primary-pill" onClick={onConfirm}>
           完成
         </button>
       </div>
-    </Sheet>
+    </section>
   )
 }

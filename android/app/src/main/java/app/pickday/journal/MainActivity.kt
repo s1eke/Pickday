@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.util.Log
 import android.webkit.MimeTypeMap
 import android.webkit.WebView
+import android.widget.Toast
 import app.pickday.journal.widget.WidgetDeepLink
 import app.pickday.journal.widget.WidgetFormatters
 import com.getcapacitor.BridgeActivity
@@ -104,12 +105,17 @@ class MainActivity : BridgeActivity() {
         lastHandledShareIntent = intent
 
         val cappedUris = uris.take(MAX_SHARED_IMAGES)
+        if (uris.size > cappedUris.size) {
+            Toast.makeText(this, getString(R.string.share_limit, MAX_SHARED_IMAGES), Toast.LENGTH_LONG).show()
+        }
         shareExecutor.execute {
             val copiedPaths = copySharedUrisToCache(cappedUris)
-            if (copiedPaths.isEmpty()) {
-                return@execute
-            }
             runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                val skipped = cappedUris.size - copiedPaths.size
+                if (skipped > 0) {
+                    Toast.makeText(this, getString(R.string.share_failed, skipped), Toast.LENGTH_LONG).show()
+                }
                 pendingSharedPaths.addAll(copiedPaths)
                 dispatchPendingSharedPaths()
             }
@@ -117,7 +123,8 @@ class MainActivity : BridgeActivity() {
     }
 
     private fun extractImageUris(intent: Intent, action: String): List<Uri> {
-        val result = mutableListOf<Uri>()
+        // EXTRA_STREAM 和 ClipData 有时只部分重叠。合并去重，并多保留一项供超量提示。
+        val result = linkedSetOf<Uri>()
         when (action) {
             Intent.ACTION_SEND -> {
                 val single = intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
@@ -129,32 +136,23 @@ class MainActivity : BridgeActivity() {
                 val multiple = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
                 if (multiple != null) {
                     for (uri in multiple) {
-                        if (uri != null && uri !in result) {
-                            result.add(uri)
-                            if (result.size >= MAX_SHARED_IMAGES) {
-                                break
-                            }
-                        }
+                        if (uri != null) result.add(uri)
+                        if (result.size > MAX_SHARED_IMAGES) break
                     }
                 }
             }
         }
 
         // 部分第三方相册通过 ClipData 传递共享图片 URI
-        if (result.isEmpty()) {
-            val clipData = intent.clipData
-            if (clipData != null) {
-                val count = minOf(clipData.itemCount, MAX_SHARED_IMAGES)
-                for (i in 0 until count) {
-                    val uri = clipData.getItemAt(i)?.uri
-                    if (uri != null && uri !in result) {
-                        result.add(uri)
-                    }
-                }
+        val clipData = intent.clipData
+        if (clipData != null && result.size <= MAX_SHARED_IMAGES) {
+            for (i in 0 until clipData.itemCount) {
+                clipData.getItemAt(i)?.uri?.let { result.add(it) }
+                if (result.size > MAX_SHARED_IMAGES) break
             }
         }
 
-        return result
+        return result.toList()
     }
 
     private fun copySharedUrisToCache(uris: List<Uri>): List<String> {
@@ -170,9 +168,6 @@ class MainActivity : BridgeActivity() {
         val now = System.currentTimeMillis()
         var idx = 0
         for (uri in uris) {
-            if (outPaths.size >= MAX_SHARED_IMAGES) {
-                break
-            }
             val mime = runCatching { resolver.getType(uri) }.getOrNull()
             if (mime != null && !mime.startsWith("image/")) {
                 continue
@@ -303,7 +298,8 @@ class MainActivity : BridgeActivity() {
         const val EXTRA_PICKDAY_DATE = "pickday_date"
         private const val TAG = "PickdayShare"
         private const val SHARED_DIR_NAME = "shared_imports"
-        private const val MAX_SHARED_IMAGES = 6
+        // 按顺序流式复制，最多接收 4 批；每批 6 张由编辑器管理。
+        private const val MAX_SHARED_IMAGES = 24
         private const val CACHE_TTL_MS = 24L * 60L * 60L * 1000L
         private const val COPY_BUFFER_SIZE = 16 * 1024
         private val EXTENSION_REGEX = Regex("[a-z0-9]{2,5}")

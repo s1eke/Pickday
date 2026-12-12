@@ -9,7 +9,7 @@ import {
   decontaminateForegroundRgba,
   refineCutoutGlobal,
   refineMaskLocalROI,
-  renderEdtStickerBorder,
+  renderStickerBorderLayers,
 } from './mask-refine'
 
 interface SessionState {
@@ -61,7 +61,7 @@ type Req =
       alpha: Uint8Array
       w: number
       h: number
-      radiusPx: number
+      radii: number[]
     }
   | {
       id: number
@@ -142,8 +142,8 @@ function handle(req: Req): { result?: unknown; transfer?: Transferable[] } {
       return { result: { roiRgba }, transfer: [roiRgba.buffer] }
     }
     case 'renderStickerRim': {
-      const rgba = renderEdtStickerBorder(req.alpha, req.w, req.h, req.radiusPx, true)
-      return { result: { rgba }, transfer: [rgba.buffer] }
+      const layers = renderStickerBorderLayers(req.alpha, req.w, req.h, req.radii)
+      return { result: layers, transfer: layers.map((layer) => layer.buffer) }
     }
     case 'sessionDispose': {
       sessions.delete(req.sessionId)

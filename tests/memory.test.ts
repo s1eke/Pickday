@@ -117,7 +117,7 @@ describe('personal memory k-NN lookup (matchMemory)', () => {
     const farVec = makeAtCosine(query, 404, 0.5)
 
     const library: MemoryEntry[] = [
-      { imgId: '1', label: '煤球', category: 'cat', embed: encodeEmbedding(directVec), createdAt: 1000 },
+      { imgId: '1', label: '煤球', labelSource: 'confirmed', category: 'cat', embed: encodeEmbedding(directVec), createdAt: 1000 },
       { imgId: '2', label: '霸王茶姬', category: 'drink', embed: encodeEmbedding(candVec), createdAt: 2000 },
       { imgId: '3', label: '远方路灯', category: 'scenery', embed: encodeEmbedding(farVec), createdAt: 3000 },
     ]
@@ -139,6 +139,24 @@ describe('personal memory k-NN lookup (matchMemory)', () => {
     expect(candOnly.candidates[0].name).toBe('霸王茶姬')
   })
 
+  it('keeps legacy names as suggestions, excludes unconfirmed guesses and abstains on close personal names', () => {
+    const query = l2Normalize(makeVec(102))
+    const embed = encodeEmbedding(query)
+    const legacy: MemoryEntry = { label: '煤球', embed }
+    const automatic: MemoryEntry = { label: '小猫', labelSource: 'auto', embed }
+    const old = matchMemory(query, [legacy, automatic])
+    expect(old.direct).toBeNull()
+    expect(old.candidates.map((hit) => hit.name)).toEqual(['煤球'])
+    const confirmed: MemoryEntry = { ...legacy, labelSource: 'confirmed' }
+    const other: MemoryEntry = { ...confirmed, label: '大白', embed: encodeEmbedding(makeAtCosine(query, 104, 0.99)) }
+    const tie = matchMemory(query, [confirmed, other, automatic])
+    expect(tie.direct).toBeNull()
+    expect(tie.candidates.map((hit) => hit.name)).toEqual(['煤球', '大白'])
+    const weak: MemoryEntry = { ...confirmed, embed: encodeEmbedding(makeAtCosine(query, 105, 0.82)) }
+    expect(matchMemory(query, [legacy, weak]).direct).toBeNull()
+    expect(matchMemory(query, [weak, legacy]).direct).toBeNull()
+  })
+
   it('ignores vague placeholder labels and aggregates multi-sample consistency & explicit category', () => {
     const query = l2Normalize(makeVec(505, 512))
     const exactSame = encodeEmbedding(query)
@@ -153,8 +171,8 @@ describe('personal memory k-NN lookup (matchMemory)', () => {
       // Single sample at 0.90
       { label: '单样本杯子', category: 'drink', embed: nearA, createdAt: 1000 },
       // Two consistent samples at 0.90 / 0.898 (older generic + newer explicit coffee)
-      { label: '专属拿铁', category: 'generic', embed: nearB, createdAt: 1000 },
-      { label: '专属拿铁', category: 'coffee', embed: nearC, createdAt: 2000 },
+      { label: '专属拿铁', labelSource: 'confirmed', category: 'generic', embed: nearB, createdAt: 1000 },
+      { label: '专属拿铁', labelSource: 'confirmed', category: 'coffee', embed: nearC, createdAt: 2000 },
     ]
 
     const res = matchMemory(query, library)

@@ -930,8 +930,8 @@ export async function renderStickerCard(opts: StickerCardOptions): Promise<HTMLC
 
   const [stickerImg, weatherImg, moodImg] = await Promise.all([
     imageElement(opts.imgId),
-    opts.weather ? loadSvgImage(weatherSvgDataUrl(opts.weather)) : Promise.resolve(null),
-    opts.mood ? loadSvgImage(moodSvgDataUrl(opts.mood)) : Promise.resolve(null),
+    opts.weather && opts.weather !== 'unknown' ? loadSvgImage(weatherSvgDataUrl(opts.weather)) : null,
+    opts.mood && opts.mood !== 'unknown' ? loadSvgImage(moodSvgDataUrl(opts.mood)) : null,
     waitForCachedFont(800),
   ])
 

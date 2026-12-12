@@ -17,13 +17,14 @@ import {
   measureMaskBounds,
   planSecondPassCrop,
   refineCutoutGlobal,
-  renderEdtStickerBorder,
+  renderStickerBorderLayers,
   resizeFloatMask,
   rgbaToNchwTensor,
   scaleBoxToPhoto,
   unpadLetterboxMask,
 } from './mask-refine'
-import { refineGlobalOffThread } from './mask-worker-client'
+import { refineGlobalOffThread, renderBordersOffThread } from './mask-worker-client'
+import { hasPhotoDetail } from './photo-quality'
 import { SEG_INPUT_SIZE } from './seg-engine'
 
 export type { CandidateBlob }
@@ -352,7 +353,7 @@ export function rebuildCutoutFromMask(
 }
 
 /** 异步离线程版 2nd-Pass 重建（供 cutout() 自动管线使用，不阻塞 UI 动画） */
-async function rebuildCutoutFromMaskAsync(
+export async function rebuildCutoutFromMaskAsync(
   photo: HTMLCanvasElement,
   editedMask: Float32Array,
   maskW: number,
@@ -372,12 +373,18 @@ async function rebuildCutoutFromMaskAsync(
   return finalizeCutoutWindow(photo, prep, refined.alpha, refined.rgba, maskW, maskH, blobs, snapEdges)
 }
 
-export async function cutout(photo: HTMLCanvasElement): Promise<DetailedCutoutResult> {
+export async function cutout(
+  photo: HTMLCanvasElement,
+  { signal }: { signal?: AbortSignal } = {},
+): Promise<DetailedCutoutResult> {
+  signal?.throwIfAborted()
+  if (!hasPhotoDetail(photo)) return createFallbackCutoutResult(photo)
   const { maskW, maskH } = computeMaskDims(photo.width, photo.height, MASK_MAX_SIDE)
 
   // 1. Android 原生壳内优先尝试 Google ML Kit Subject Segmentation（保留原生 ≤1024px 高清蒙版，绝不降采样回 448px）
   if (isNative) {
     const nativeRes = await nativeSubjectMask(photo)
+    signal?.throwIfAborted()
     if (nativeRes) {
       let nMask = nativeRes.mask
       let nW = nativeRes.width
@@ -392,6 +399,7 @@ export async function cutout(photo: HTMLCanvasElement): Promise<DetailedCutoutRe
       const { blobs, filteredMask } = extractCandidateBlobs(nMask, nW, nH)
       if (quality.ok && blobs.length > 0) {
         const built = await rebuildCutoutFromMaskAsync(photo, filteredMask, nW, nH, blobs, true)
+        signal?.throwIfAborted()
         if (built.ok) return built
       }
       // 若原生模型未检出有效主体，继续尝试端侧 ONNX 兜底以防极小静物漏检
@@ -402,6 +410,7 @@ export async function cutout(photo: HTMLCanvasElement): Promise<DetailedCutoutRe
   const fullBox: Box = { x: 0, y: 0, w: photo.width, h: photo.height }
   const pass1 = toLetterboxSegTensor(photo, fullBox)
   const seg1 = await segment(pass1.tensor, SEG_INPUT_SIZE)
+  signal?.throwIfAborted()
   let rawMask = unpadLetterboxMask(seg1.mask, pass1.spec, maskW, maskH)
 
   const quality1 = evaluateMaskQuality(rawMask, maskW, maskH)
@@ -410,8 +419,9 @@ export async function cutout(photo: HTMLCanvasElement): Promise<DetailedCutoutRe
     return createFallbackCutoutResult(photo, rawMask, maskW, maskH, blobs, quality1.coverage)
   }
 
-  const pass1Extracted = extractCandidateBlobs(rawMask, maskW, maskH)
-  const bounds1 = measureMaskBounds(pass1Extracted.filteredMask, maskW, maskH)
+  let extracted = extractCandidateBlobs(rawMask, maskW, maskH)
+  let finalQuality = quality1
+  const bounds1 = measureMaskBounds(extracted.filteredMask, maskW, maskH)
 
   // 3. 第二遍 Coarse-to-Fine 局部高清重分割：放宽触发条件（coverage < 0.65 且主体长边 < 85%），并直接融合进 768px 高清工作蒙版
   if (bounds1.hasForeground && quality1.fgTopDecile >= 0.36) {
@@ -421,7 +431,8 @@ export async function cutout(photo: HTMLCanvasElement): Promise<DetailedCutoutRe
       try {
         const pass2 = toLetterboxSegTensor(photo, cropBox)
         const seg2 = await segment(pass2.tensor, SEG_INPUT_SIZE)
-        rawMask = blendCropMaskIntoFull(
+        signal?.throwIfAborted()
+        const blended = blendCropMaskIntoFull(
           rawMask,
           maskW,
           maskH,
@@ -431,20 +442,31 @@ export async function cutout(photo: HTMLCanvasElement): Promise<DetailedCutoutRe
           seg2.mask,
           pass2.spec,
         )
+        // 第二遍有时会漏掉第一遍已识别的主体。只接受质量达标的局部结果。
+        const quality2 = evaluateMaskQuality(blended, maskW, maskH)
+        if (quality2.ok) {
+          const next = extractCandidateBlobs(blended, maskW, maskH)
+          if (next.blobs.length > 0) {
+            rawMask = blended
+            finalQuality = quality2
+            extracted = next
+          }
+        }
       } catch {
+        signal?.throwIfAborted()
         // 第二遍局部精修若异常，平稳保留第一遍结果
       }
     }
   }
 
   // 4. 最终置信度与滞后多连通域检验 + Worker 离线程 6 阶段 2nd-Pass 精细化
-  const finalQuality = evaluateMaskQuality(rawMask, maskW, maskH)
-  const { blobs, filteredMask } = extractCandidateBlobs(rawMask, maskW, maskH)
+  const { blobs, filteredMask } = extracted
   if (!finalQuality.ok || blobs.length === 0) {
     return createFallbackCutoutResult(photo, rawMask, maskW, maskH, blobs, finalQuality.coverage)
   }
 
   const result = await rebuildCutoutFromMaskAsync(photo, filteredMask, maskW, maskH, blobs, true)
+  signal?.throwIfAborted()
   if (!result.ok) {
     return createFallbackCutoutResult(photo, rawMask, maskW, maskH, blobs, finalQuality.coverage)
   }
@@ -568,17 +590,14 @@ const POLAROID_FONT =
   '"LXGW WenKai Screen","LXGW WenKai","Kaiti SC","STKaiti","KaiTi","Yuanti SC","PingFang SC","Noto Sans SC",system-ui,sans-serif'
 
 function tintBorderRgba(rgba: Uint8ClampedArray, r: number, g: number, b: number): Uint8ClampedArray {
-  const out = new Uint8ClampedArray(rgba.length)
   for (let i = 0; i < rgba.length; i += 4) {
-    const a = rgba[i + 3]
-    if (a > 0) {
-      out[i] = r
-      out[i + 1] = g
-      out[i + 2] = b
-      out[i + 3] = a
+    if (rgba[i + 3] > 0) {
+      rgba[i] = r
+      rgba[i + 1] = g
+      rgba[i + 2] = b
     }
   }
-  return out
+  return rgba
 }
 
 function rgbaToCanvas(rgba: Uint8ClampedArray, w: number, h: number): HTMLCanvasElement {
@@ -604,18 +623,52 @@ export function makeSticker(
   style: StickerStyle,
   opts?: MakeStickerOptions,
 ): HTMLCanvasElement {
+  const frame = prepareSticker(photo, res, style, opts)
+  if (frame.canvas) return frame.canvas
+  return compositeSticker(frame, renderStickerBorderLayers(frame.alpha, frame.w, frame.h, frame.radii))
+}
+
+/** 与同步预览共用尺寸和合成逻辑。批量导入时将距离变换交给 mask worker。 */
+export async function makeStickerAsync(
+  photo: HTMLCanvasElement,
+  res: CutoutResult,
+  style: StickerStyle,
+  opts?: MakeStickerOptions,
+): Promise<HTMLCanvasElement> {
+  const frame = prepareSticker(photo, res, style, opts)
+  if (frame.canvas) return frame.canvas
+  const layers = await renderBordersOffThread(frame.alpha, frame.w, frame.h, frame.radii)
+  return compositeSticker(frame, layers)
+}
+
+interface BorderFrame {
+  canvas?: never
+  w: number
+  h: number
+  pad: number
+  cut: HTMLCanvasElement
+  alpha: Uint8Array
+  radii: number[]
+}
+
+function prepareSticker(
+  photo: HTMLCanvasElement,
+  res: CutoutResult,
+  style: StickerStyle,
+  opts?: MakeStickerOptions,
+): BorderFrame | { canvas: HTMLCanvasElement } {
   const resolvedOpts: MakeStickerOptions = opts ?? {}
   const maxSide = resolvedOpts.maxSide ?? 800
 
   if (style === 'polaroid' || (!res.ok && style !== 'stamp')) {
-    return makePolaroid(photo, res, maxSide, resolvedOpts)
+    return { canvas: makePolaroid(photo, res, maxSide, resolvedOpts) }
   }
   if (style === 'stamp') {
-    return makeStamp(photo, res, maxSide)
+    return { canvas: makeStamp(photo, res, maxSide) }
   }
 
   const cut = fit(res.cut, maxSide)
-  if (style === 'clean') return cut
+  if (style === 'clean') return { canvas: cut }
 
   const r = Math.max(5, Math.round(Math.max(cut.width, cut.height) * 0.024))
   const isCream = style === 'cream'
@@ -636,23 +689,18 @@ export function makeSticker(
     }
   }
 
-  const out = makeCanvas(w, h)
-  const ctx = out.getContext('2d')!
+  return { w, h, pad, cut, alpha: paddedAlpha, radii: isCream ? [r + hairline, r] : [r] }
+}
 
-  if (isCream) {
+function compositeSticker({ w, h, pad, cut }: BorderFrame, [outer, inner]: Uint8ClampedArray[]) {
+  if (inner) {
     // 复古奶油贴纸：外圈细暖棕描边 (#d8c09c) + 内层奶油黄模切边 (#fff3d6)
-    const outerRgba = tintBorderRgba(renderEdtStickerBorder(paddedAlpha, w, h, r + hairline, true), 216, 192, 156)
-    const innerRgba = tintBorderRgba(renderEdtStickerBorder(paddedAlpha, w, h, r, true), 255, 243, 214)
-    ctx.drawImage(rgbaToCanvas(outerRgba, w, h), 0, 0)
-    ctx.drawImage(rgbaToCanvas(innerRgba, w, h), 0, 0)
-    ctx.drawImage(cut, pad, pad)
-    return out
+    tintBorderRgba(outer, 216, 192, 156)
+    tintBorderRgba(inner, 255, 243, 214)
   }
-
-  const borderRgba = renderEdtStickerBorder(paddedAlpha, w, h, r, true)
-  const imgData = ctx.createImageData(w, h)
-  imgData.data.set(borderRgba)
-  ctx.putImageData(imgData, 0, 0)
+  const out = rgbaToCanvas(outer, w, h)
+  const ctx = out.getContext('2d')!
+  if (inner) ctx.drawImage(rgbaToCanvas(inner, w, h), 0, 0)
   ctx.drawImage(cut, pad, pad)
   return out
 }

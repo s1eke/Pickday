@@ -1,0 +1,76 @@
+--- a/src/ui/Stickers.tsx
++++ b/src/ui/Stickers.tsx
+@@ -1,5 +1,5 @@
+ // 贴纸库：实拍日常主角贴纸（配手账便签寄语） + 手账装饰贴纸（精简拼贴预览卡）
+-import { useEffect, useMemo, useRef, useState } from 'react'
++import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+ import type { JSX } from 'react'
+ import { inferThingFromCustomName, rerollComment } from '../ai/comment'
+ import { CATEGORY_NAME } from '../ai/taxonomy'
+@@ -293,6 +293,35 @@
+       })
+     : byFilter
+
++  // 实验用三列窗口。通过上下留白保持滚动高度，实际挂载行数随视口变化。
++  const gridRef = useRef<HTMLDivElement>(null)
++  const [gridWindow, setGridWindow] = useState({ start: 0, step: 123, rows: 10 })
++  useLayoutEffect(() => {
++    const grid = gridRef.current
++    const parent = grid?.closest<HTMLElement>('main.scroll')
++    if (!grid || !parent) return
++    const update = () => {
++      const style = getComputedStyle(grid)
++      const width = grid.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
++      const step = (width - 2 * parseFloat(style.columnGap)) / 3 + parseFloat(style.rowGap)
++      const rows = Math.max(10, Math.ceil(parent.clientHeight / step) + 3)
++      const offset = parent.getBoundingClientRect().top - grid.getBoundingClientRect().top
++      const start = Math.max(0, Math.min(Math.ceil(shown.length / 3) - rows, Math.floor(offset / step) - 1))
++      setGridWindow((prev) =>
++        prev.start === start && prev.step === step && prev.rows === rows ? prev : { start, step, rows },
++      )
++    }
++    update()
++    parent.addEventListener('scroll', update)
++    const observer = new ResizeObserver(update)
++    observer.observe(parent)
++    return () => {
++      parent.removeEventListener('scroll', update)
++      observer.disconnect()
++    }
++  }, [shown.length, activeSource, activeFilter])
++  const { start, step, rows } = gridWindow
++
+   // 常客图鉴聚合：按归一化主题名汇总自拍贴纸、出镜次数、活跃月份和可点击跳转日期
+   const memoryGroups = useMemo<MemorySubjectGroup[]>(() => {
+     const userStickers = library.filter((s) => !isBuiltinMeta(s))
+@@ -683,14 +712,27 @@
+               </div>
+             </div>
+           ) : (
+-            <div className="lib-grid page stk-grid" key={activeSource + ':' + activeFilter}>
+-              {shown.map((s, i) => {
++            <div
++              ref={gridRef}
++              className="lib-grid page stk-grid"
++              key={activeSource + ':' + activeFilter}
++              style={{
++                paddingTop: start * step,
++                paddingBottom: 8 + Math.max(0, Math.ceil(shown.length / 3) - start - rows) * step,
++                overflowAnchor: 'none',
++              }}
++            >
++              {shown.slice(start * 3, (start + rows) * 3).map((s, i) => {
+                 const deco = isDecoMeta(s)
+                 return (
+                   <button
+                     key={s.imgId}
++                    data-id={s.imgId}
+                     className={'lib-cell stk-cell' + (deco ? ' is-builtin' : ' is-user')}
+-                    style={cssVars({ '--i': Math.min(i, 15) })}
++                    style={{
++                      ...cssVars({ '--i': Math.min(i, 15) }),
++                      animation: start === 0 ? undefined : 'none',
++                    }}
+                     onClick={() => setCur(s)}
+                   >
+                     {deco && (

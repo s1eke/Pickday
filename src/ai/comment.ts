@@ -43,8 +43,11 @@ export function setCommentPersona(p: CommentPersona): void {
 export interface CommentLibraryEntry {
   imgId?: string
   label?: string
+  labelSource?: 'auto' | 'confirmed'
   category?: string
   createdAt: number
+  journalDate?: string
+  capturedAt?: number
 }
 
 /** 开放词表共享空间预计算的 10 种画面氛围标签 */
@@ -623,6 +626,10 @@ export function aggregateTopConcepts(
   }
 
   const topConcept = concepts[0]
+  // 近似并列时保留两个名字供用户点选，避免按词表顺序替人做决定。
+  if (concepts.length > 1 && concepts[1].sum >= topConcept.sum * 0.85) {
+    return { thing: null, candidates, confidence: topConcept.sum }
+  }
 
   // 若某个具体概念自身概率已经很高（如 >= 0.22），绝不允许被另一个大类的三个微弱项凑分反超
   if (topConcept.sum >= 0.22 && (!bestCat || topConcept.thing.category !== bestCat)) {
@@ -1544,12 +1551,19 @@ export function generateComment(ctx: CommentContext): string {
     ...(ctx.recentComments ?? []),
   ])
 
-  const times = n
-    ? library.filter((s) => {
-        const d = new Date(s.createdAt)
-        return s.label === n && d.getFullYear() === r.date.getFullYear() && d.getMonth() === r.date.getMonth()
-      }).length + 1
-    : 1
+  let times = 1
+  if (n) {
+    const day = dateKeyOf(r.date)
+    const month = day.slice(0, 7)
+    for (const s of library) {
+      if (s.label !== n) continue
+      const date = s.journalDate && parsePageNoon(s.journalDate)
+        ? s.journalDate
+        : dateKeyOf(new Date(s.capturedAt ?? s.createdAt))
+      // 补记时按手账日期计数，同月晚于这一天的贴纸不能提前计入。
+      if (date.startsWith(month) && date <= day) times++
+    }
+  }
 
   const lead = buildLead(r, n, times, persona)
 

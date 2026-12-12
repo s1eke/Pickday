@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { useBack } from '../lib/backstack'
 import { useImageUrl } from '../lib/images'
 import { TIP_FONT, tipSpec } from '../lib/tipstyle'
+import type { ImageSize } from '../lib/sticker-thumbnail'
 import type { TipStyle } from '../lib/types'
 import { useClosing } from './fx'
 
@@ -35,8 +36,17 @@ export function TipView({ text, style, color }: { text: string; style: TipStyle;
 
 // ---------- 贴纸图片 ----------
 
-export function StickerImg({ imgId, w, h, className }: { imgId: string; w?: number; h?: number; className?: string }) {
-  const url = useImageUrl(imgId)
+interface StickerImgProps {
+  imgId: string
+  w?: number
+  h?: number
+  className?: string
+  /** 仅列表传入原图尺寸，详情和画布保持全分辨率。 */
+  thumbnail?: ImageSize
+}
+
+export function StickerImg({ imgId, w, h, className, thumbnail }: StickerImgProps) {
+  const url = useImageUrl(imgId, thumbnail)
   if (!url) return <div className={'sticker-ph ' + (className ?? '')} style={{ width: w, height: h }} />
   return <img className={className} src={url} alt="" draggable={false} style={{ width: w, height: h }} />
 }

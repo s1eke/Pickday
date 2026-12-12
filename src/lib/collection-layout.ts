@@ -78,6 +78,7 @@ export const COLLECTION_RANGE_PRESETS: { key: Exclude<CollectionRangePreset, 'cu
 ]
 
 const MOOD_ZH: Record<MoodKey, string> = {
+  unknown: '',
   happy: '开心',
   loved: '喜欢',
   cool: '得意',
@@ -91,6 +92,7 @@ const MOOD_ZH: Record<MoodKey, string> = {
 }
 
 const WEATHER_ZH: Record<WeatherKey, string> = {
+  unknown: '',
   sunny: '晴天',
   'partly-cloudy': '多云',
   cloudy: '阴天',
@@ -614,8 +616,8 @@ export function collectStickersInRange(
         ...(category ? { category } : {}),
         ...(comment ? { comment } : {}),
         ...(decorative ? { decorative: true } : {}),
-        mood: page.mood,
-        weather: page.weather,
+        mood: page.mood !== 'unknown' ? page.mood : undefined,
+        weather: page.weather !== 'unknown' ? page.weather : undefined,
       }
 
       const prev = dayBestByImg.get(it.imgId)

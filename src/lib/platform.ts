@@ -1,5 +1,6 @@
 // 平台相关：拍照/选图、分享保存、PWA 安装
 import { Capacitor } from '@capacitor/core'
+import { warmup } from '../ai/client'
 
 export const isNative = Capacitor.isNativePlatform()
 
@@ -11,7 +12,8 @@ export const isStandalone = () =>
 
 // ---------- 拍照 / 选图 ----------
 
-const MAX_PICK_PHOTOS = 6
+export const MAX_PICK_PHOTOS = 6
+type PhotoNotice = (message: string) => void
 
 function pickWithInput(source: 'camera' | 'album'): Promise<Blob[]> {
   return new Promise((resolve) => {
@@ -29,17 +31,18 @@ function pickWithInput(source: 'camera' | 'album'): Promise<Blob[]> {
       input.remove()
       resolve(v)
     }
-    const cap = source === 'camera' ? 1 : MAX_PICK_PHOTOS
-    input.addEventListener('change', () => done(Array.from(input.files ?? []).slice(0, cap)), { once: true })
+    // Web 选图器不能限制多选数量，全部交给草稿队列分批处理。
+    input.addEventListener('change', () => done(Array.from(input.files ?? [])), { once: true })
     input.addEventListener('cancel', () => done([]), { once: true })
     input.click()
   })
 }
 
-async function pickNative(source: 'camera' | 'album'): Promise<Blob[]> {
+async function pickNative(source: 'camera' | 'album', notice?: PhotoNotice): Promise<Blob[]> {
   const { Camera, MediaTypeSelection } = await import('@capacitor/camera')
   try {
     const webPaths: string[] = []
+    let selected = 1
     if (source === 'camera') {
       const r = await Camera.takePhoto({ quality: 90, targetWidth: 1600, targetHeight: 1600, correctOrientation: true })
       if (r.webPath) webPaths.push(r.webPath)
@@ -52,9 +55,10 @@ async function pickNative(source: 'camera' | 'album'): Promise<Blob[]> {
         targetWidth: 1600,
         targetHeight: 1600,
       })
+      // 部分相册不遵守系统选择上限。交由编辑器拆成多批，避免静默丢失。
+      selected = r.results.length
       for (const item of r.results) {
         if (item.webPath) webPaths.push(item.webPath)
-        if (webPaths.length >= MAX_PICK_PHOTOS) break
       }
     }
     const blobs: Blob[] = []
@@ -68,6 +72,7 @@ async function pickNative(source: 'camera' | 'album'): Promise<Blob[]> {
         console.warn('[camera] fetch photo failed', err)
       }
     }
+    if (blobs.length < selected) notice?.(`有 ${selected - blobs.length} 张照片无法读取，请重新选择`)
     return blobs
   } catch (e) {
     // 用户取消也会走到这里
@@ -76,9 +81,11 @@ async function pickNative(source: 'camera' | 'album'): Promise<Blob[]> {
   }
 }
 
-/** 必须在用户点击的同步回调里调用（浏览器要求文件选择由手势触发）；相册支持多选（最多 6 张） */
-export async function pickPhotos(source: 'camera' | 'album'): Promise<Blob[]> {
-  return isNative ? pickNative(source) : pickWithInput(source)
+/** 必须在用户点击的同步回调里调用（浏览器要求文件选择由手势触发）；原生选择器每批 6 张 */
+export async function pickPhotos(source: 'camera' | 'album', notice?: PhotoNotice): Promise<Blob[]> {
+  const picking = isNative ? pickNative(source, notice) : pickWithInput(source)
+  void warmup(isNative).catch(() => undefined)
+  return picking
 }
 
 // ---------- Android 系统分享导入（ACTION_SEND / ACTION_SEND_MULTIPLE） ----------
@@ -102,7 +109,7 @@ function rememberConsumedPaths(paths: string[]) {
 }
 
 /** 监听 Android 系统「分享到拾光」传入的图片文件，转换为 Blob[] 后回调；Web 端为空实现 */
-export function listenSharedImages(cb: (blobs: Blob[]) => void): () => void {
+export function listenSharedImages(cb: (blobs: Blob[]) => void, notice?: PhotoNotice): () => void {
   if (!isNative) return () => {}
 
   const sharedWin = window as SharedImagesWindow
@@ -117,7 +124,6 @@ export function listenSharedImages(cb: (blobs: Blob[]) => void): () => void {
       const p = item.trim()
       if (!p || consumedSharedPaths.has(p) || uniqueNew.includes(p)) continue
       uniqueNew.push(p)
-      if (uniqueNew.length >= MAX_PICK_PHOTOS) break
     }
 
     // 清理已消费路径，保留尚未消费的队列项（如有）
@@ -147,7 +153,12 @@ export function listenSharedImages(cb: (blobs: Blob[]) => void): () => void {
       // 若组件在异步读取完成前已卸载，把路径放回队列避免丢失
       for (const p of uniqueNew) consumedSharedPaths.delete(p)
       sharedWin.__PICKDAY_SHARED_PATHS__ = [...uniqueNew, ...(sharedWin.__PICKDAY_SHARED_PATHS__ ?? [])]
+      // 新监听器可能已挂载并检查过空队列，重新触发一次消费通知。
+      window.dispatchEvent(new CustomEvent('pickday:shared-images'))
       return
+    }
+    if (blobs.length < uniqueNew.length) {
+      notice?.(`有 ${uniqueNew.length - blobs.length} 张照片无法读取，请重新分享`)
     }
     if (blobs.length > 0) cb(blobs)
   }
