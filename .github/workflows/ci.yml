@@ -29,7 +29,12 @@ jobs:
         if: github.ref_type == 'tag'
         run: node scripts/release-notes.mjs "$GITHUB_REF_NAME" > release-notes.md
 
-      - run: npm ci
+      - name: Audit npm dependencies (production and development)
+        run: >-
+          npm audit --package-lock-only --include=dev --audit-level=low
+          --offline=false --registry=https://registry.npmjs.org
+
+      - run: npm ci --no-audit
       - run: npm test
       - name: Typecheck and build web bundle
         run: npm run build
@@ -70,7 +75,7 @@ jobs:
 
       - name: Sync web bundle into Android
         run: |
-          npm ci
+          npm ci --no-audit
           unzip -q pickday-web.zip
           npx --no-install cap sync android
       - name: Test and build unsigned release APK

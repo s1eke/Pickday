@@ -46,9 +46,12 @@ ZIP v2 包含已保存的手账、贴纸、时光合集及所选的编辑素材�
 
 ## 开发和验证
 
-CI 使用 Node.js 24。向 `master`、`main` 推送或发起 PR 时，会运行 Web 单测、类型检查、生产构建和抠图验证，再用同一份 Web 产物运行 Android Release 单测和 APK 构建。分支和 PR 构建不会签名或发布。
+CI 使用 Node.js 24。向 `master`、`main` 推送、发起 PR 或推送新版本标签时，CI 会在安装依赖前通过 npm 官方源审计 `package-lock.json` 中的生产和开发依赖。发现低危及以上的已知漏洞，或审计服务报错，都会停止后续构建和发布。
+
+审计通过后，CI 会运行 Web 单测、类型检查、生产构建和抠图验证，再用同一份 Web 产物运行 Android Release 单测和 APK 构建。分支和 PR 构建不会签名或发布。
 
 ```bash
+npm audit --package-lock-only --include=dev --audit-level=low --offline=false --registry=https://registry.npmjs.org
 npm ci
 npm run dev        # 启动 Vite，支持局域网访问
 npm run models     # 检查本地模型文件和中文词表
