@@ -46,7 +46,7 @@ ZIP v2 包含已保存的手账、贴纸、时光合集及所选的编辑素材�
 
 ## 开发和验证
 
-CI 使用 Node.js 22。安装依赖后在项目根目录运行以下命令。
+CI 使用 Node.js 24。向 `master`、`main` 推送或发起 PR 时，会运行 Web 单测、类型检查、生产构建和抠图验证，再用同一份 Web 产物运行 Android Release 单测和 APK 构建。分支和 PR 构建不会签名或发布。
 
 ```bash
 npm ci
@@ -80,11 +80,33 @@ npm run preview    # 预览生产版，验证 Service Worker 和离线缓存
 
 `package.json` 的 `version` 声明基础版本。`scripts/version.mjs` 拼接 Git 七位短提交号，生成 `major.minor.patch.<commit>` 及 Android `versionCode`。没有 Git 信息时使用 `dev` 后缀。运行 `node scripts/version.mjs --json` 可查看实际值。Vite、Gradle 和 APK 构建脚本共用这份版本信息。
 
-`npm run build` 会生成 `dist/ota-manifest.json`，也可用 `npm run ota:manifest` 重新生成。Android 更新源和最低原生版本由 `package.json` 中的 `ota` 配置。构建不会自动发布更新。
+`npm run build` 会生成 `dist/ota-manifest.json`，也可用 `npm run ota:manifest` 重新生成。Android 更新源和最低原生版本由 `package.json` 中的 `ota` 配置。GitHub Release 不会自动部署 OTA 更新。
+
+### 通过版本标签发布 GitHub Release
+
+1. 确认 `package.json` 和 `package-lock.json` 中的版本已更新并提交。下一次发版可以用 `npm version patch --no-git-tag-version` 先递增补丁版本。标签必须与基础版本一致，例如 `0.2.0` 对应 `v0.2.0`。
+2. 在 [docs/releases/v0.2.0.md](docs/releases/v0.2.0.md) 这样的同名文件里写本版更新内容，和代码一起提交。没有文件时，CI 会列出上一个可达版本标签以来最近 30 条非合并提交。可在根目录运行 `node scripts/release-notes.mjs v0.2.0` 预览。
+3. 在要发布的提交上创建并推送标签。以首版为例。
+
+```bash
+git tag -a v0.2.0 -m "拾光 v0.2.0"
+git push origin refs/tags/v0.2.0
+```
+
+新建 `v*` 标签会触发完整 CI。通过后，独立任务签名并验证 APK，创建附有更新说明的 [GitHub Release](https://github.com/s1eke/Pickday/releases)。附件包括 `pickday-v0.2.0.apk`、`pickday-web-v0.2.0.zip` 和 `SHA256SUMS`。下载到同一目录后可用 `sha256sum -c SHA256SUMS` 核对。
+
+签名需要在仓库 **Settings → Secrets and variables → Actions** 中配置以下 Secrets。请沿用已有发布证书，并仅允许受信任的维护者推送发布标签。缺少任意一项或验签失败时，流程会停止发布。
+
+| Actions Secret | 对应本地签名材料 |
+| --- | --- |
+| `PICKDAY_KEYSTORE_BASE64` | `android/pickday-release.jks` 的 Base64 内容 |
+| `PICKDAY_STORE_PASSWORD` | `android/keystore.properties` 中的 `storePassword` |
+| `PICKDAY_KEY_ALIAS` | 同文件的 `keyAlias` |
+| `PICKDAY_KEY_PASSWORD` | 同文件的 `keyPassword` |
 
 ## 打包 Android APK（Capacitor）
 
-工程根目录通过 `.java-version`（`21`）固定 Java 主版本，最低支持 Android 13（`minSdk 33`），构建需要 Android SDK（platform 36、build-tools 36）与 Node 环境。
+工程根目录通过 `.java-version`（`21`）固定 Java 主版本，最低支持 Android 13（`minSdk 33`），构建需要 Android SDK（CI 使用 platform 36、build-tools 35.0.0）与 Node 环境。
 构建前可用 `npm run doctor` 检查本机工具链。
 
 ```bash

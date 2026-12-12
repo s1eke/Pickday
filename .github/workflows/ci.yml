@@ -3,32 +3,136 @@ name: CI
 on:
   push:
     branches: [master, main]
+    tags: ['v*']
   pull_request:
+
+permissions:
+  contents: read
 
 jobs:
   web-ci:
+    if: github.ref_type != 'tag' || (github.event.created && !github.event.deleted)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: 22
+          persist-credentials: false
+          fetch-depth: ${{ github.ref_type == 'tag' && '0' || '1' }}
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
           cache: npm
 
-      - name: Install dependencies
-        run: npm ci
+      - name: Validate tag and prepare release notes
+        if: github.ref_type == 'tag'
+        run: node scripts/release-notes.mjs "$GITHUB_REF_NAME" > release-notes.md
 
-      - name: Typecheck
-        run: npm run typecheck
-
-      - name: Run unit tests
-        run: npm test
-
-      - name: Build web bundle
+      - run: npm ci
+      - run: npm test
+      - name: Typecheck and build web bundle
         run: npm run build
+      - run: node scripts/test-mask-refine.mjs
 
-      - name: Run mask-refine verification
-        run: node scripts/test-mask-refine.mjs
+      - name: Package the tested web bundle
+        run: python3 -m zipfile -c pickday-web.zip dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web
+          path: |
+            pickday-web.zip
+            release-notes.md
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  android-ci:
+    needs: web-ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version-file: .java-version
+          cache: gradle
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web
+
+      - name: Sync web bundle into Android
+        run: |
+          npm ci
+          unzip -q pickday-web.zip
+          npx --no-install cap sync android
+      - name: Test and build unsigned release APK
+        working-directory: android
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0"
+          ./gradlew --no-daemon :app:testReleaseUnitTest :app:assembleRelease
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.ref_type == 'tag'
+        with:
+          name: android
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.event.created && !github.event.deleted
+    needs: android-ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      # Sign on a fresh runner without checking out or running project code.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Prepare signing tools
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"'
+      - name: Sign and verify APK
+        env:
+          PICKDAY_KEYSTORE_BASE64: ${{ secrets.PICKDAY_KEYSTORE_BASE64 }}
+          PICKDAY_STORE_PASSWORD: ${{ secrets.PICKDAY_STORE_PASSWORD }}
+          PICKDAY_KEY_ALIAS: ${{ secrets.PICKDAY_KEY_ALIAS }}
+          PICKDAY_KEY_PASSWORD: ${{ secrets.PICKDAY_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -eu
+          for name in PICKDAY_KEYSTORE_BASE64 PICKDAY_STORE_PASSWORD PICKDAY_KEY_ALIAS PICKDAY_KEY_PASSWORD; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::Missing Actions secret $name"
+              exit 1
+            fi
+          done
+          key=$(mktemp "$RUNNER_TEMP/pickday.XXXXXXXX")
+          trap 'rm -f -- "$key"' EXIT
+          printf '%s' "$PICKDAY_KEYSTORE_BASE64" | base64 --decode > "$key"
+          unset PICKDAY_KEYSTORE_BASE64
+          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          apk="pickday-$GITHUB_REF_NAME.apk"
+          "$signer" sign --ks "$key" --ks-key-alias "$PICKDAY_KEY_ALIAS" \
+            --ks-pass env:PICKDAY_STORE_PASSWORD --key-pass env:PICKDAY_KEY_PASSWORD \
+            --v4-signing-enabled false --out "$apk" android/app-release-unsigned.apk
+          "$signer" verify --verbose "$apk"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          apk="pickday-$GITHUB_REF_NAME.apk"
+          web="pickday-web-$GITHUB_REF_NAME.zip"
+          mv web/pickday-web.zip "$web"
+          sha256sum "$apk" "$web" > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" "$apk" "$web" SHA256SUMS \
+            --verify-tag --title "拾光 $GITHUB_REF_NAME" --notes-file web/release-notes.md
