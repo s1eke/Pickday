@@ -10,6 +10,8 @@
 // 6. 精确 2D EDT SDF 光滑白边贴纸描边（renderEdtStickerBorder，彻底替代 28 次盖印）
 // 7. 局部 ROI 交互式精修引擎（refineMaskLocalROI）：支持 edge-refine / smart-erase / smart-restore / lasso-auto / lasso-keep / lasso-erase
 
+import { refineStraightEdges } from './straight-edges.ts'
+
 export interface RefineBox {
   x: number
   y: number
@@ -1534,6 +1536,64 @@ function refineUnknownBandHybrid(
   return out
 }
 
+/**
+ * 色线吸附可能把与前景同色的背景细纹连到主体上，连通域清理无法剔除它。
+ * 在未知带做灰度开运算，再用原蒙版保护细线。结果只作为透明度上限，
+ * 避免扩张轮廓或把柔和的边缘二值化。
+ */
+function suppressEdgeSpurs(
+  alpha: Float32Array,
+  prior: Float32Array,
+  trimap: Uint8Array,
+  w: number,
+  h: number,
+): void {
+  const r = Math.max(2, Math.min(5, Math.round(Math.max(w, h) * 0.004)))
+  // 圆盘在斜边处比方窗留下的凸起更小。贴近画框时缺少一侧的证据，保留原边缘。
+  const margin = r + 1
+  if (Math.min(w, h) <= 2 * margin) return
+  const disk: number[] = []
+  for (let dy = -r; dy <= r; dy++) {
+    for (let dx = -r; dx <= r; dx++) {
+      if (dx * dx + dy * dy <= (r + 0.25) ** 2) disk.push(dy * w + dx)
+    }
+  }
+
+  const core = new Float32Array(alpha)
+  for (let y = margin; y < h - margin; y++) {
+    for (let i = y * w + margin; i < (y + 1) * w - margin; i++) {
+      if (trimap[i] !== 128 || !alpha[i]) continue
+      let low = alpha[i]
+      for (let k = 0; k < disk.length && low > 0; k++) low = Math.min(low, alpha[i + disk[k]])
+
+      // 原蒙版在某个方向比两侧都亮时，优先保留这条细线。尝试不同间距，
+      // 以免对向采样恰好落在相邻的平行线上。膨胀前恢复，保护与主体的连接处。
+      if (prior[i] >= 0.1 && low < alpha[i]) {
+        let ridge = 0
+        for (let d = 1; d <= margin && ridge < 0.2; d++) {
+          const side = Math.min(
+            Math.max(prior[i - d], prior[i + d]),
+            Math.max(prior[i - w * d], prior[i + w * d]),
+            Math.max(prior[i - (w + 1) * d], prior[i + (w + 1) * d]),
+            Math.max(prior[i - (w - 1) * d], prior[i + (w - 1) * d]),
+          )
+          ridge = Math.max(ridge, prior[i] - side)
+        }
+        // 弱波动按噪声处理，随峰值相对两侧的高度逐渐恢复。
+        low = Math.max(low, Math.min(alpha[i], (ridge - 0.05) / 0.15))
+      }
+      core[i] = low
+    }
+  }
+
+  for (let i = 0; i < alpha.length; i++) {
+    if (core[i] >= alpha[i]) continue
+    let limit = core[i]
+    for (let k = 0; k < disk.length && limit < alpha[i]; k++) limit = Math.max(limit, core[i + disk[k]])
+    if (alpha[i] > limit) alpha[i] = limit
+  }
+}
+
 /** Stage 4: 边缘像素轻量级色彩引导抗锯齿（仅作用于 0.02 < α < 0.98 轮廓，消除 1px 阶梯锯齿） */
 function smoothContourAntiAlias(
   rgba: Uint8ClampedArray | Uint8Array,
@@ -1888,7 +1948,7 @@ export function decontaminateForegroundRgba(
  * 1. 内部针孔填充 + 微尘剔除
  * 2. 自适应 Auto-Trimap 生成（锁定确定前景/背景，仅在边界未知带求解）
  * 3. 2-Pass Trimap 约束彩色引导滤波 + 最近前景/背景色线 Matting + 自适应边缘紧致化
- * 4. 后置浮尘清理 + 边缘色彩双边抗锯齿
+ * 4. 抑制细刺 + 后置浮尘清理 + 边缘色彩双边抗锯齿 + 硬物直边校正
  * 5. 5 层多尺度金字塔前景去杂色（0.02 < α < 0.98；α <= 0.02 清零 RGB）
  */
 export function refineCutoutGlobal(
@@ -1925,15 +1985,18 @@ export function refineCutoutGlobal(
     const coarseR = Math.max(6, Math.min(14, Math.round(maxDim * 0.013)))
     const fineR = Math.max(3, Math.min(5, Math.round(coarseR * 0.35)))
     const trimap = buildAutoTrimap(alpha, w, h)
-    alpha = refineUnknownBandHybrid(photoRgba, alpha, trimap, w, h, coarseR, fineR)
+    const prior = alpha
+    alpha = refineUnknownBandHybrid(photoRgba, prior, trimap, w, h, coarseR, fineR)
 
     if (cleanTopology) {
+      suppressEdgeSpurs(alpha, prior, trimap, w, h)
       fillMaskPinholes(alpha, w, h, 0.48, 0.0008)
     }
     if (!options.skipPostDust) {
       removeMicroSpecks(alpha, w, h, 0.05, 0.0008, 16)
     }
     smoothContourAntiAlias(photoRgba, alpha, w, h)
+    if (cleanTopology) refineStraightEdges(alpha, prior, w, h, photoRgba)
   }
 
   let outRgba: Uint8ClampedArray | undefined
@@ -1950,8 +2013,8 @@ export function refineCutoutGlobal(
 
 /**
  * 基于精确 O(N) 2D 欧氏距离变换生成手账白边贴纸底板（RGBA，#ffffff + 光滑 1.5px 抗锯齿边缘）：
- * - 对实心轮廓 (alpha >= 0.45) 执行轻度形态学闭运算，平滑微小凹口与毛刺，彻底杜绝微弱残雾被放大成白瘤；
- * - 使用 smoothstep(r + 0.75, r - 0.75, dist) 输出完美等宽无扇贝波纹的模切白边。
+ * - 忽略孤立噪点，对实心轮廓 (alpha >= 0.45) 执行轻度形态学闭运算，平滑微小凹口
+ * - 使用 smoothstep(r + 0.75, r - 0.75, dist) 输出抗锯齿白边
  */
 export function renderEdtStickerBorder(
   alpha: Float32Array | Uint8Array,
@@ -1975,8 +2038,19 @@ export function renderStickerBorderLayers(
   const thresh = alphaIsU8 ? 115 : 0.45 // 0.45 * 255 = 114.75
   const solid = new Uint8Array(n)
   let anySolid = false
+  // 单点会被距离变换放大成整圆。允许斜向相连，保留一像素宽的线条。
+  function hasNeighbor(i: number): boolean {
+    const x = i % w
+    if (x > 0 && alpha[i - 1] >= thresh) return true
+    if (x < w - 1 && alpha[i + 1] >= thresh) return true
+    for (let j = x > 0 ? i - 1 : i; j <= (x < w - 1 ? i + 1 : i); j++) {
+      if (j >= w && alpha[j - w] >= thresh) return true
+      if (j + w < n && alpha[j + w] >= thresh) return true
+    }
+    return false
+  }
   for (let i = 0; i < n; i++) {
-    if (alpha[i] >= thresh) {
+    if (alpha[i] >= thresh && hasNeighbor(i)) {
       solid[i] = 1
       anySolid = true
     }
@@ -2009,8 +2083,8 @@ function closedBorderDistances(solid: Uint8Array, w: number, h: number, closeR: 
     const edt2 = distanceTransform2D(notDilated, w, h)
     closed = new Uint8Array(n)
     for (let i = 0; i < n; i++) {
-      // 保留原实心像素或闭运算填平的微小凹口
-      if (solid[i] || edt2.distSq[i] >= closeSq) closed[i] = 1
+      // 距离恰好为 closeR 时圆盘已经碰到背景，用 >= 会使直边多膨胀 1px。
+      if (solid[i] || edt2.distSq[i] > closeSq) closed[i] = 1
     }
   }
 

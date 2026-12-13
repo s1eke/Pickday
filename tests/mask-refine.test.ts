@@ -371,6 +371,81 @@ describe('mask-refine core refinement, EDT, and local ROI invariants', () => {
     expect(borderRgba[((100 + diagOut) * bw + (100 + diagOut)) * 4 + 3]).toBe(0)
   })
 
+  it('rejects background stripes on a slanted edge without cutting real strands or a wider correction', () => {
+    const w = 640, h = 192
+    const coarse = new Float32Array(w * h)
+    const rgba = new Uint8ClampedArray(w * h * 4)
+    const edge = (y: number) => 490 + Math.floor(y / 5)
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = y * w + x
+        const d = x - edge(y)
+        const body = y >= 20 && y < 172 && x >= 100 && d <= 0
+        const strand = y === 92 && d > 0 && d <= 18
+        const stripe = (y === 40 || (y >= 64 && y < 67)) && d > 0 && d <= 18
+        const correction = y >= 115 && y < 146 && d > 0 && d <= 4
+        const halo = y > 50 && y < 80 && d > 0 ? Math.max(0, 1 - d * 0.14) : 0
+        coarse[i] = body ? 1 : strand ? 0.4 : halo
+        const value = body || strand || stripe || correction ? 20 : 230
+        rgba.set([value, value, value, 255], i * 4)
+      }
+    }
+
+    const { alpha, rgba: cut } = refineCutoutGlobal(rgba, coarse, w, h)
+    for (const y of [40, 64, 65, 66]) {
+      const i = y * w + edge(y)
+      expect(alpha[i]).toBeGreaterThan(0.9)
+      expect(Math.max(...alpha.subarray(i + 2, i + 19))).toBeLessThan(0.4)
+      expect(cut![(i + 3) * 4 + 3]).toBeLessThan(80)
+    }
+    const start = 92 * w + edge(92) + 1
+    expect(Math.min(...alpha.subarray(start, start + 18))).toBeGreaterThan(0.8)
+    expect(alpha[130 * w + edge(130) + 4]).toBeGreaterThan(0.8)
+    const manual = refineCutoutGlobal(rgba, coarse, w, h, { snapEdges: false, decontaminate: false })
+    expect(manual.alpha.every((a, i) => a === coarse[i])).toBe(true)
+  })
+
+  it('keeps model-supported one-pixel lines at the photo boundary and in parallel groups', () => {
+    const w = 640, h = 96
+    const coarse = new Float32Array(w * h)
+    const rgba = new Uint8ClampedArray(w * h * 4)
+    const rows = [0, 36, 40, 44, 48, 52]
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = y * w + x
+        coarse[i] = x < 560 ? 1 : rows.includes(y) ? 0.5 : 0
+        const value = coarse[i] ? 20 : 230
+        rgba.set([value, value, value, 255], i * 4)
+      }
+    }
+    const { filteredMask } = extractCandidateBlobs(coarse, w, h)
+    const { alpha } = refineCutoutGlobal(rgba, filteredMask, w, h, { decontaminate: false })
+    for (const y of rows) {
+      expect(alpha[y * w + 600]).toBeGreaterThan(0.5)
+      expect(alpha[y * w + 639]).toBeGreaterThan(0.5)
+    }
+  })
+
+  it('keeps the requested rim width and ignores single-pixel seeds while retaining thin lines', () => {
+    const w = 96, h = 96
+    const alpha = new Float32Array(w * h)
+    for (let y = 0; y < h; y++) alpha.fill(1, y * w, y * w + 31)
+    alpha.fill(0.06, 24 * w + 31, 24 * w + 40)
+    alpha[24 * w + 40] = 0.46
+    alpha.fill(1, 72 * w + 31, 72 * w + 41)
+    const bytes = Uint8Array.from(alpha, (a) => Math.round(a * 255))
+    for (const mask of [alpha, bytes]) {
+      const radii = [5, 10, 19]
+      renderStickerBorderLayers(mask, w, h, radii).forEach((layer, index) => {
+        const opacity = (x: number, y: number) => layer[(y * w + x) * 4 + 3]
+        const r = radii[index]
+        expect(opacity(30 + r, 24)).toBe(128)
+        expect(opacity(31 + r, 24)).toBe(0)
+        expect(opacity(40 + r, 72)).toBe(128)
+      })
+    }
+  })
+
   it('handles local ROI modes (lasso-keep, smart-erase) and NaN/zero-size fuzz guards', () => {
     const w = 160
     const h = 160

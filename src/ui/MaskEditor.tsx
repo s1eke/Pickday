@@ -7,6 +7,7 @@ import type { MaskSession } from '../ai/mask-worker-client'
 import { useBack } from '../lib/backstack'
 import { cssVars, useClosing } from './fx'
 import { Icon } from './icons'
+import { prepareMaskOutline } from './mask-outline'
 import './mask-editor.css'
 
 export interface MaskBox {
@@ -504,6 +505,7 @@ export function MaskEditor({
   const pendingSolvesRef = useRef(0)
   const lassoTagSeqRef = useRef(0)
   const rimReqSeqRef = useRef(0)
+  const rimQueueRef = useRef(Promise.resolve())
   const rimThrottleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const solvingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const mountedRef = useRef(true)
@@ -519,13 +521,7 @@ export function MaskEditor({
   const dimPhotoCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const fgCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const fgImgDataRef = useRef<ImageData | null>(null)
-  const rimCanvasRef = useRef<HTMLCanvasElement | null>(null)
-  const rimMetaRef = useRef<{ padX: number; padY: number; innerW: number; innerH: number }>({
-    padX: 0,
-    padY: 0,
-    innerW: safeW,
-    innerH: safeH,
-  })
+  const rimRef = useRef<{ canvas: HTMLCanvasElement; frame: RefineBox } | null>(null)
   const gridPatternCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const darkCheckCanvasRef = useRef<HTMLCanvasElement | null>(null)
 
@@ -647,8 +643,8 @@ export function MaskEditor({
       clearTimeout(t)
       if (tipTimerRef.current) clearTimeout(tipTimerRef.current)
       if (solvingTimerRef.current) clearTimeout(solvingTimerRef.current)
-      if (rimThrottleTimerRef.current) clearTimeout(rimThrottleTimerRef.current)
       if (rafRef.current) cancelAnimationFrame(rafRef.current)
+      rafRef.current = 0
     }
   }, [])
 
@@ -777,52 +773,43 @@ export function MaskEditor({
     const session = sessionRef.current
     if (!session) return
 
-    const reqId = ++rimReqSeqRef.current
-    const rimMax = 512
-    const scale = Math.min(1, rimMax / Math.max(safeW, safeH))
-    const innerW = Math.max(1, Math.round(safeW * scale))
-    const innerH = Math.max(1, Math.round(safeH * scale))
-    const rimRadius = Math.max(4, Math.round(Math.max(innerW, innerH) * 0.024))
-    const pad = Math.ceil(rimRadius) + 4
-    const rimW = innerW + pad * 2
-    const rimH = innerH + pad * 2
-
-    const mask = workingMaskRef.current
-    const paddedAlpha = new Uint8Array(rimW * rimH)
-    for (let y = 0; y < innerH; y++) {
-      const sy = Math.min(safeH - 1, Math.floor(((y + 0.5) * safeH) / innerH))
-      const srcRow = sy * safeW
-      const dstRow = (y + pad) * rimW + pad
-      for (let x = 0; x < innerW; x++) {
-        const sx = Math.min(safeW - 1, Math.floor(((x + 0.5) * safeW) / innerW))
-        paddedAlpha[dstRow + x] = quantizeAlpha(mask[srcRow + sx])
-      }
+    if (rimThrottleTimerRef.current) {
+      clearTimeout(rimThrottleTimerRef.current)
+      rimThrottleTimerRef.current = null
     }
+    const reqId = ++rimReqSeqRef.current
+    const current = () => mountedRef.current && session === sessionRef.current &&
+      reqId === rimReqSeqRef.current && stateSnapRef.current.viewMode === 'outline'
 
-    ;(async () => {
-      try {
-        if (sessionReadyRef.current) await sessionReadyRef.current
-        if (!mountedRef.current || reqId !== rimReqSeqRef.current) return
-        const rgba = await session.renderStickerRim(paddedAlpha, rimW, rimH, rimRadius)
-        if (!mountedRef.current || reqId !== rimReqSeqRef.current) return
-        if (rgba.length !== rimW * rimH * 4) return
-
-        let rc = rimCanvasRef.current
-        if (!rc || rc.width !== rimW || rc.height !== rimH) {
-          rc = makeOffscreen(rimW, rimH)
-          rimCanvasRef.current = rc
-        }
-        const rctx = rc.getContext('2d')!
-        const imgData = rctx.createImageData(rimW, rimH)
-        imgData.data.set(rgba)
-        rctx.putImageData(imgData, 0, 0)
-        rimMetaRef.current = { padX: pad, padY: pad, innerW, innerH }
+    // 慢设备上至多保留一个运行中的 EDT。过期的请求在分配蒙版前直接略过。
+    rimQueueRef.current = rimQueueRef.current.then(async () => {
+      if (!current()) return
+      if (sessionReadyRef.current) await sessionReadyRef.current
+      if (!current()) return
+      const rim = prepareMaskOutline(workingMaskRef.current, safeW, safeH, photo.width, photo.height)
+      if (!rim) {
+        rimRef.current = null
         scheduleRenderRef.current()
-      } catch {
-        // 静默忽略旧请求或销毁时的 Worker 报错
+        return
       }
-    })()
-  }, [safeH, safeW])
+      const { alpha, w, h, radius, frame } = rim
+      const rgba = await session.renderStickerRim(alpha, w, h, radius)
+      if (!current() || rgba.length !== w * h * 4) return
+
+      let canvas = rimRef.current?.canvas
+      if (!canvas || canvas.width !== w || canvas.height !== h) canvas = makeOffscreen(w, h)
+      const ctx = canvas.getContext('2d')!
+      const image = ctx.createImageData(w, h)
+      image.data.set(rgba)
+      ctx.putImageData(image, 0, 0)
+      rimRef.current = { canvas, frame }
+      scheduleRenderRef.current()
+    }).catch(() => {
+      if (!current()) return
+      rimRef.current = null
+      scheduleRenderRef.current()
+    })
+  }, [photo, safeH, safeW])
 
   const requestStickerRimThrottled = useCallback(() => {
     if (stateSnapRef.current.viewMode !== 'outline') return
@@ -874,7 +861,7 @@ export function MaskEditor({
     const canvas = stageCanvasRef.current
     const dimCanvas = dimPhotoCanvasRef.current
     const fgCanvas = fgCanvasRef.current
-    const rimCanvas = rimCanvasRef.current
+    const rim = rimRef.current
     if (!canvas || !dimCanvas || !fgCanvas) return
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2.5)
@@ -946,26 +933,16 @@ export function MaskEditor({
             g.fillRect(0, 0, LOUPE_SIZE, LOUPE_SIZE)
           }
         }
-        g.save()
-        g.globalAlpha = inLoupe ? 0.14 : 0.07
-        g.drawImage(photo, dx, dy, dw, dh)
-        g.restore()
-
-        if (rimCanvas) {
-          const { padX, padY, innerW, innerH } = rimMetaRef.current
-          const kx = dw / Math.max(1, innerW)
-          const ky = dh / Math.max(1, innerH)
+        // 此模式只显示成品图层。查看底图交给原图对比和长按查看。
+        if (rim) {
+          const { canvas, frame } = rim
           g.save()
-          g.shadowColor = 'rgba(72, 46, 22, 0.25)'
-          g.shadowBlur = inLoupe ? 6 : 12
-          g.shadowOffsetY = inLoupe ? 2 : 4
-          g.drawImage(
-            rimCanvas,
-            dx - padX * kx,
-            dy - padY * ky,
-            rimCanvas.width * kx,
-            rimCanvas.height * ky,
-          )
+          if (!inLoupe) {
+            g.shadowColor = 'rgba(72, 46, 22, 0.15)'
+            g.shadowBlur = 6
+            g.shadowOffsetY = 2
+          }
+          g.drawImage(canvas, dx + frame.x * dw, dy + frame.y * dh, frame.w * dw, frame.h * dh)
           g.restore()
         }
         g.drawImage(fgCanvas, dx, dy, dw, dh)
@@ -1300,7 +1277,7 @@ export function MaskEditor({
     const fctx = fgC.getContext('2d')!
     fgCanvasRef.current = fgC
     fgImgDataRef.current = fctx.createImageData(safeW, safeH)
-    rimCanvasRef.current = null
+    rimRef.current = null
 
     const fullBox: MaskBox = { x: 0, y: 0, w: safeW, h: safeH }
     syncFgDirtyRect(fullBox)
@@ -1356,10 +1333,14 @@ export function MaskEditor({
   ])
 
   useEffect(() => {
-    if (viewMode === 'outline') {
-      requestStickerRimUpdate()
-    }
+    if (viewMode === 'outline') requestStickerRimUpdate()
     scheduleRender()
+    return () => {
+      rimReqSeqRef.current++
+      rimRef.current = null
+      if (rimThrottleTimerRef.current) clearTimeout(rimThrottleTimerRef.current)
+      rimThrottleTimerRef.current = null
+    }
   }, [viewMode, requestStickerRimUpdate, scheduleRender])
 
   useEffect(() => {
@@ -2233,6 +2214,7 @@ export function MaskEditor({
         if (curGest.mutated && (elapsed < 200 || curGest.pathScreenLen < 28) && strokeBaseU8Ref.current) {
           applyRoiMaskU8(workingMaskRef.current, safeW, { x: 0, y: 0, w: safeW, h: safeH }, strokeBaseU8Ref.current)
           syncFgDirtyRect({ x: 0, y: 0, w: safeW, h: safeH })
+          requestStickerRimUpdate()
         } else if (
           curGest.mutated &&
           strokeBaseU8Ref.current &&
@@ -2631,6 +2613,7 @@ export function MaskEditor({
         if (g.mutated && strokeBaseU8Ref.current) {
           applyRoiMaskU8(workingMaskRef.current, safeW, { x: 0, y: 0, w: safeW, h: safeH }, strokeBaseU8Ref.current)
           syncFgDirtyRect({ x: 0, y: 0, w: safeW, h: safeH })
+          requestStickerRimUpdate()
         }
       } else {
         const { dispW, dispH, zoom } = getLayout()
