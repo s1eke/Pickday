@@ -1,5 +1,7 @@
 package app.pickday.journal
 
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.util.Log
 import app.pickday.journal.widget.WidgetAssetStore
 import app.pickday.journal.widget.WidgetDayDot
@@ -15,8 +17,6 @@ import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
 import java.time.LocalDate
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
 import org.json.JSONArray
 
 /**
@@ -26,7 +26,35 @@ import org.json.JSONArray
 @CapacitorPlugin(name = "PickdayWidget")
 class WidgetSyncPlugin : Plugin() {
 
-    private val syncExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+    private val syncExecutor = WidgetRefreshScheduler.executor
+
+    @PluginMethod
+    fun requestPin(call: PluginCall) {
+        val provider = when (call.getString("kind")) {
+            "desk" -> PickdayWidgetProvider::class.java
+            "frame" -> PickdayPolaroidWidgetProvider::class.java
+            else -> return call.reject("unknown_widget")
+        }
+        val ctx = context?.applicationContext ?: return call.reject("missing_context")
+        val privacyLocked = call.getBoolean("privacyLocked") != false
+        // Wait behind any pending lock sync. Never offer a widget backed by stale unlocked data.
+        syncExecutor.execute {
+            fun reply(status: String) = call.resolve(JSObject().apply { put("status", status) })
+            if (privacyLocked && !runCatching { WidgetPrefsStore.loadState(ctx).privacyLocked }.getOrDefault(false)) {
+                reply("privacyPending")
+                return@execute
+            }
+            // No custom preview or user data. The launcher asks for confirmation using the bundled preview.
+            val requested = try {
+                val manager = AppWidgetManager.getInstance(ctx)
+                manager.isRequestPinAppWidgetSupported &&
+                    manager.requestPinAppWidget(ComponentName(ctx, provider), null, null)
+            } catch (_: RuntimeException) {
+                false
+            }
+            reply(if (requested) "requested" else "manual")
+        }
+    }
 
     @PluginMethod
     fun getCachedAssetKeys(call: PluginCall) {
@@ -210,11 +238,6 @@ class WidgetSyncPlugin : Plugin() {
                 call.reject("widget_sync_failed: ${t.message}")
             }
         }
-    }
-
-    override fun handleOnDestroy() {
-        syncExecutor.shutdown()
-        super.handleOnDestroy()
     }
 
     companion object {

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_cycle"
+    android:layout_width="44dp" android:layout_height="44dp"
+    android:layout_gravity="top|end"
+    android:contentDescription="@string/widget_next">
+    <ImageView
+        android:layout_width="29dp" android:layout_height="29dp"
+        android:layout_gravity="center" android:padding="5dp"
+        android:importantForAccessibility="no"
+        android:background="@drawable/widget_frosted_circle_bg"
+        android:src="@drawable/ic_widget_cycle" />
+</FrameLayout>

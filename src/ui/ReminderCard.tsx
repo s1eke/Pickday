@@ -243,13 +243,6 @@ export function ReminderSettingsPanel({
             : '浏览器已拦截通知权限，可在地址栏站点设置中重新允许；安装 Android App 可获得更稳定的离线提醒。'}
         </p>
       )}
-
-      {isNative && (
-        <div className="me-widget-tip">
-          <strong>桌面小组件：</strong>
-          长按手机桌面空白处 → 添加小组件 → 选择「拾光」，即可在桌面查看今日记录与连续天数，点「拍一张」直达相机抠图。
-        </div>
-      )}
     </div>
   )
 }

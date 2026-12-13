@@ -6,8 +6,17 @@
     <string name="custom_url_scheme">app.pickday.journal</string>
     <string name="share_limit">本次只接收前 %1$d 张，请分批分享其余照片</string>
     <string name="share_failed">有 %1$d 张照片无法读取，请重新分享</string>
-    <string name="widget_desk_label">拾光 · 今日手账卡</string>
-    <string name="widget_desk_description">在桌面陈列今日手账贴纸与评语，未记录时自动漂流往日拾光记忆</string>
-    <string name="widget_polaroid_label">拾光 · 贴纸相框</string>
-    <string name="widget_polaroid_description">轻巧的桌面贴纸标本相框，随时重温今日与往日的小确幸</string>
+    <string name="widget_desk_label">拾光 · 今日手账</string>
+    <string name="widget_desk_description">翻看手账贴纸，查看最近七天的记录，点相机拍一张。</string>
+    <string name="widget_polaroid_label">拾光相片</string>
+    <string name="widget_polaroid_description">在桌面留一张贴纸，轻点翻看那天的记录。</string>
+    <string name="widget_capture">拍一张</string>
+    <string name="widget_next">换一张</string>
+    <string name="widget_sample_day">12</string>
+    <string name="widget_sample_month">12月 · 周六</string>
+    <string name="widget_sample_week">连续 2 天</string>
+    <string name="widget_sample_title">带一朵花回家</string>
+    <string name="widget_sample_date">12.12</string>
+    <string name="widget_sample_label">小雏菊</string>
+    <string name="widget_sample_today">今日手账</string>
 </resources>

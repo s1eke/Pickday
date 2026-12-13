@@ -1,41 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Night: Espresso Ledger Stationery -->
     <color name="widget_paper_bg">#26201B</color>
+    <color name="widget_calendar">#352923</color>
     <color name="widget_paper_grid">#8C3C332B</color>
     <color name="widget_paper_stroke">#4A3F36</color>
-    <color name="widget_stage_bg">#3D4A3D32</color>
+    <color name="widget_sage_light">#485E54</color>
+    <color name="widget_sage">#253D36</color>
     <color name="widget_polaroid_bg">#3A312A</color>
 
     <color name="widget_ink_primary">#F4EADC</color>
     <color name="widget_ink_secondary">#BCA998</color>
-    <color name="widget_ink_muted">#A29080</color>
 
-    <!-- Strict WCAG AA terracotta CTA in Night: #B9522D + #FFFBF4 = 4.73:1 -->
     <color name="widget_cta_bg">#B9522D</color>
     <color name="widget_cta_ink">#FFFBF4</color>
 
-    <color name="widget_pill_bg">#3B312A</color>
-    <color name="widget_pill_stroke">#52463C</color>
+    <color name="widget_button_bg">#E826201B</color>
+    <color name="widget_button_stroke">#664A3F36</color>
 
-    <!-- Translucent espresso frosted pills for 2x2 corner overlays (WCAG AA >= 4.5:1 over any sticker) -->
-    <color name="widget_frosted_pill_bg">#E826201B</color>
-    <color name="widget_frosted_pill_stroke">#664A3F36</color>
-
-    <color name="widget_today_pill_bg">#3E2D26</color>
-    <color name="widget_today_pill_ink">#F4B093</color>
-
-    <color name="widget_memory_pill_bg">#2B3834</color>
-    <color name="widget_accent_memory_ink">#9ED4C6</color>
-
-    <color name="widget_anniv_pill_bg">#3D3123</color>
-    <color name="widget_accent_anniv_ink">#F2C073</color>
-
-    <color name="widget_lock_pill_bg">#3E2D26</color>
-    <color name="widget_lock_pill_ink">#F4B093</color>
+    <color name="widget_calendar_ink">#F4B093</color>
 
     <color name="widget_accent_today">#E89572</color>
-    <color name="widget_quote_mark">#8A6A58</color>
     <color name="widget_dot_empty">#463B32</color>
     <color name="widget_dot_filled">#E89572</color>
     <color name="widget_dot_today_halo">#55E89572</color>

@@ -47,6 +47,7 @@ import { BackupImportSheet } from './BackupImportSheet'
 import { formatAutoLockLabel, PrivacyLockSettingsSheet } from './LockScreen'
 import { AppLogo } from './Logo'
 import { BellIcon, ReminderSettingsPanel, formatReminderTime } from './ReminderCard'
+import { WidgetPanel } from './WidgetPanel'
 import { Sheet, toast } from './common'
 import { CountUp } from './fx'
 import { Icon } from './icons'
@@ -54,7 +55,7 @@ import './me-extra.css'
 
 const FOURTEEN_DAYS_MS = 14 * 24 * 60 * 60 * 1000
 
-type ActiveSheet = 'persona' | 'font' | 'reminder' | 'backup' | 'webdav' | 'install' | 'about' | null
+type ActiveSheet = 'persona' | 'font' | 'reminder' | 'widgets' | 'backup' | 'webdav' | 'install' | 'about' | null
 
 function formatStorageMb(bytes: number): string {
   const mb = bytes / (1024 * 1024)
@@ -638,6 +639,17 @@ export function Me({
               <Icon name="chevron-right" size={16} className="me-row-chevron" />
             </span>
           </button>
+
+          {isAndroidNative() && (
+            <button type="button" className="me-row" onClick={() => setActiveSheet('widgets')}>
+              <span className="me-row-icon tone-amber"><Icon name="smartphone" size={17} /></span>
+              <span className="me-row-title">桌面组件</span>
+              <span className="me-row-right">
+                <span className="me-row-val">4×2 · 2×2</span>
+                <Icon name="chevron-right" size={16} className="me-row-chevron" />
+              </span>
+            </button>
+          )}
         </div>
       </section>
 
@@ -877,6 +889,12 @@ export function Me({
       {activeSheet === 'reminder' && (
         <Sheet title="每日提醒" onClose={() => setActiveSheet(null)}>
           <ReminderSettingsPanel initialConfig={reminderCfg} onConfigChange={setReminderCfg} />
+        </Sheet>
+      )}
+
+      {activeSheet === 'widgets' && (
+        <Sheet title="桌面组件" onClose={() => setActiveSheet(null)}>
+          <WidgetPanel privacyLocked={lockCfg.enabled} />
         </Sheet>
       )}
 
@@ -1219,11 +1237,10 @@ export function Me({
               </p>
             )}
 
-            {isNative && (
-              <div className="me-widget-tip">
-                <strong>桌面小组件：</strong>
-                长按手机桌面空白处 → 添加小组件 → 选择「拾光」，即可在桌面查看今日记录与连续天数。
-              </div>
+            {isAndroidNative() && (
+              <button type="button" className="me-widget-tip" onClick={() => setActiveSheet('widgets')}>
+                <strong>桌面组件</strong>　预览并添加「今日手账」或「拾光相片」
+              </button>
             )}
           </div>
         </Sheet>

@@ -4,7 +4,8 @@
     android:height="144dp"
     android:viewportWidth="192"
     android:viewportHeight="144">
-    <!-- Subtle notebook grid lines sized <= 200dp for optimal raster cache & zero Lint VectorRaster warnings -->
+    <!-- Some launchers draw a software preview without honoring clipToOutline. -->
+    <clip-path android:pathData="M0,0H154A38,42 0,0 1,192 42V102A38,42 0,0 1,154 144H0Z" />
     <path
         android:pathData="M9.6,0V144M19.2,0V144M28.8,0V144M38.4,0V144M48,0V144M57.6,0V144M67.2,0V144M76.8,0V144M86.4,0V144M96,0V144M105.6,0V144M115.2,0V144M124.8,0V144M134.4,0V144M144,0V144M153.6,0V144M163.2,0V144M172.8,0V144M182.4,0V144"
         android:strokeWidth="0.6"

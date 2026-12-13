@@ -57,10 +57,10 @@
             </intent-filter>
         </receiver>
 
-        <!-- Flagship 4x2 Journal Desk Card Widget (preserves existing class name) -->
+        <!-- One receiver handles calendar changes for both widget types. -->
         <receiver
             android:name=".PickdayWidgetProvider"
-            android:exported="true"
+            android:exported="false"
             android:label="@string/widget_desk_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -78,7 +78,7 @@
         <!-- Compact 2x2 Polaroid Sticker Frame Widget -->
         <receiver
             android:name=".PickdayPolaroidWidgetProvider"
-            android:exported="true"
+            android:exported="false"
             android:label="@string/widget_polaroid_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

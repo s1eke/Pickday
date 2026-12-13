@@ -1,6 +1,7 @@
 // Android 原生扩展桥接：每日本地提醒（PickdayReminder）与桌面小组件（PickdayWidget）
 // Web 端自动降级为 localStorage 持久化与温和的浏览器通知权限检查，不抛出异常。
 import { Capacitor, registerPlugin } from '@capacitor/core'
+import { isLockEnabled } from './privacy-lock'
 
 export interface ReminderConfig {
   enabled: boolean
@@ -111,6 +112,8 @@ export interface WidgetSyncResult {
 }
 
 export type WidgetAction = 'capture' | 'today' | 'openDate' | 'stickers'
+export type WidgetKind = 'desk' | 'frame'
+export type WidgetPinStatus = 'requested' | 'manual' | 'privacyPending'
 
 export interface WidgetDeepLink {
   action: WidgetAction
@@ -126,6 +129,7 @@ interface PickdayReminderPlugin {
 interface PickdayWidgetPlugin {
   getCachedAssetKeys(): Promise<{ keys?: string[] }>
   syncState(state: WidgetSyncState): Promise<WidgetSyncResult>
+  requestPin(options: { kind: WidgetKind; privacyLocked: boolean }): Promise<{ status: WidgetPinStatus }>
 }
 
 interface WidgetActionWindow extends Window {
@@ -145,6 +149,19 @@ const DATE_KEY_RE = /^(\d{4})-(\d{2})-(\d{2})$/
 const VALID_FORMATS = new Set<WidgetAssetUpload['format']>(['webp', 'png', 'jpeg'])
 
 export const isAndroidNative = () => Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android'
+
+/** requested 仅代表桌面收到了请求，用户仍可取消系统确认框。 */
+export async function requestWidgetPin(kind: WidgetKind): Promise<WidgetPinStatus> {
+  if (!isAndroidNative()) return 'manual'
+  const privacyLocked = isLockEnabled()
+  try {
+    const { status } = await PickdayWidget.requestPin({ kind, privacyLocked })
+    if (status === 'requested' || status === 'manual' || status === 'privacyPending') return status
+  } catch {
+    // 原生桥不可用时，无法确定桌面缓存是否已经清空。
+  }
+  return privacyLocked ? 'privacyPending' : 'manual'
+}
 
 /** 校验 YYYY-MM-DD 且为合法公历日期 */
 export function isValidDateKey(value: unknown): value is string {

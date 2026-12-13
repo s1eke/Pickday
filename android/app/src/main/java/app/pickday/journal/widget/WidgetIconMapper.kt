@@ -20,29 +20,31 @@ object WidgetIconMapper {
     const val SLOT_CAPTURE = 2
     const val SLOT_CYCLE = 3
 
-    fun weatherIconRes(key: String?): Int? = when (key?.trim()?.lowercase()) {
-        "sunny" -> R.drawable.ic_weather_sunny
-        "partly-cloudy" -> R.drawable.ic_weather_partly_cloudy
-        "cloudy" -> R.drawable.ic_weather_cloudy
-        "rainy" -> R.drawable.ic_weather_rainy
-        "stormy" -> R.drawable.ic_weather_stormy
-        "snowy" -> R.drawable.ic_weather_snowy
-        "foggy" -> R.drawable.ic_weather_foggy
-        "rainbow" -> R.drawable.ic_weather_rainbow
+    data class Icon(val drawable: Int, val description: String)
+
+    fun weatherIcon(key: String?): Icon? = when (key?.trim()?.lowercase()) {
+        "sunny" -> Icon(R.drawable.ic_weather_sunny, "晴天")
+        "partly-cloudy" -> Icon(R.drawable.ic_weather_partly_cloudy, "多云")
+        "cloudy" -> Icon(R.drawable.ic_weather_cloudy, "阴天")
+        "rainy" -> Icon(R.drawable.ic_weather_rainy, "小雨")
+        "stormy" -> Icon(R.drawable.ic_weather_stormy, "雷雨")
+        "snowy" -> Icon(R.drawable.ic_weather_snowy, "下雪")
+        "foggy" -> Icon(R.drawable.ic_weather_foggy, "起雾")
+        "rainbow" -> Icon(R.drawable.ic_weather_rainbow, "彩虹")
         else -> null
     }
 
-    fun moodIconRes(key: String?): Int? = when (key?.trim()?.lowercase()) {
-        "happy" -> R.drawable.ic_mood_happy
-        "loved" -> R.drawable.ic_mood_loved
-        "cool" -> R.drawable.ic_mood_cool
-        "yummy" -> R.drawable.ic_mood_yummy
-        "sleepy" -> R.drawable.ic_mood_sleepy
-        "yawn" -> R.drawable.ic_mood_yawn
-        "sad" -> R.drawable.ic_mood_sad
-        "angry" -> R.drawable.ic_mood_angry
-        "sick" -> R.drawable.ic_mood_sick
-        "mindblown" -> R.drawable.ic_mood_mindblown
+    fun moodIcon(key: String?): Icon? = when (key?.trim()?.lowercase()) {
+        "happy" -> Icon(R.drawable.ic_mood_happy, "开心")
+        "loved" -> Icon(R.drawable.ic_mood_loved, "喜欢")
+        "cool" -> Icon(R.drawable.ic_mood_cool, "得意")
+        "yummy" -> Icon(R.drawable.ic_mood_yummy, "嘴馋")
+        "sleepy" -> Icon(R.drawable.ic_mood_sleepy, "困困")
+        "yawn" -> Icon(R.drawable.ic_mood_yawn, "哈欠")
+        "sad" -> Icon(R.drawable.ic_mood_sad, "难过")
+        "angry" -> Icon(R.drawable.ic_mood_angry, "生气")
+        "sick" -> Icon(R.drawable.ic_mood_sick, "生病")
+        "mindblown" -> Icon(R.drawable.ic_mood_mindblown, "震撼")
         else -> null
     }
 

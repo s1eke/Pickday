@@ -53,6 +53,18 @@ def resolveAppVersion = {
 
 def appVersion = resolveAppVersion()
 
+// Launchers inflate RemoteViews without the WebView. Share the bundled stationery artwork.
+def widgetArt = layout.buildDirectory.dir("generated/res/widgetArt")
+def prepareWidgetArt = tasks.register("prepareWidgetArt", Sync) {
+    from("../../src/assets/stickers") {
+        include "pressed-daisy.webp", "retro-ticket.webp", "polka-tape.webp"
+        rename { "widget_" + it.replace("-", "_") }
+    }
+    into(widgetArt.map { it.dir("drawable-nodpi") })
+}
+android.sourceSets.main.res.srcDir(widgetArt)
+preBuild.dependsOn(prepareWidgetArt)
+
 // Release 签名配置：优先读取 android/keystore.properties，其次支持环境变量（便于 CI）
 def keystoreProps = new Properties()
 def keystorePropsFile = rootProject.file('keystore.properties')
